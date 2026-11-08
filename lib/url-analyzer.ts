@@ -73,34 +73,6 @@ const OFFICIAL_WHITELIST = [
   "bankmandiri.co.id",
 ];
 
-/**
- * Validates whether a string is a plausible URL format.
- * Returns an error message string if invalid, or null if valid.
- */
-export function validateUrl(url: string): string | null {
-  const trimmed = url.trim();
-
-  if (!trimmed) {
-    return "URL tidak boleh kosong. Masukkan URL yang ingin diperiksa.";
-  }
-
-  // Check basic URL pattern (must start with http:// or https://)
-  if (!/^https?:\/\/.+/i.test(trimmed)) {
-    return "Format URL tidak valid. URL harus diawali dengan http:// atau https://";
-  }
-
-  // Check that there's at least a domain-like structure after the protocol
-  try {
-    const parsed = new URL(trimmed);
-    if (!parsed.hostname || !parsed.hostname.includes(".")) {
-      return "URL harus memiliki nama domain yang valid (contoh: example.com).";
-    }
-  } catch {
-    return "Format URL tidak valid. Pastikan URL yang dimasukkan benar.";
-  }
-
-  return null;
-}
 
 /**
  * Performs client-side URL security analysis using rule-based indicators.

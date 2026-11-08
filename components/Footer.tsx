@@ -40,6 +40,14 @@ export default function Footer() {
                 About
               </Link>
             </li>
+            <li>
+              <Link
+                href="/latihan-routing"
+                className="hover:text-pink-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 rounded"
+              >
+                Latihan
+              </Link>
+            </li>
           </ul>
         </nav>
       </div>

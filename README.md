@@ -1,542 +1,252 @@
-# CyberShield
+# CyberShield (v0.2 — Milestone 2)
 
-CyberShield adalah aplikasi web untuk melakukan pemeriksaan awal terhadap URL atau tautan yang mencurigakan, khususnya tautan yang memiliki indikasi phishing.
+CyberShield adalah aplikasi web cerdas untuk melakukan deteksi dini terhadap URL atau tautan yang mencurigakan, khususnya tautan yang berpotensi phishing dan malware.
 
-Aplikasi ini dikembangkan sebagai prototype untuk mata kuliah Pengembangan Aplikasi Web (PWA). Analisis pada versi ini menggunakan pendekatan rule-based dan bertujuan sebagai edukasi awal bagi pengguna sebelum mengakses tautan yang tidak dikenal.
+Aplikasi ini dikembangkan untuk memenuhi kriteria evaluasi terpadu pada tiga pilar:
+1. **Pengembangan Aplikasi Web (PAW)**: Next.js 16 (App Router), React 19, Server Actions, validasi Zod ketat, dan persistensi database relasional PostgreSQL menggunakan Prisma ORM.
+2. **Kriptografi**: Implementasi fungsi hash satu arah SHA-256, Message Authentication Code (HMAC-SHA-256), dan Authenticated Encryption with Associated Data (AEAD AES-256-GCM) dengan CSPRNG IV dan fail-closed decryption.
+3. **Keamanan Komputasi dan Siber (KKS)**: Role-Based Access Control (RBAC), password hashing lambat (Scrypt + CSPRNG salt + constant-time comparison), pengerasan kontainer Docker non-root, segmentasi jaringan, serta pemindaian kerentanan (Trivy) dan SBOM (CycloneDX).
 
-Pada pengembangan komponen kriptografi, CyberShield juga menggunakan fungsi kriptografi dasar untuk membantu menjaga integritas dan menyediakan representasi aman dari data yang digunakan dalam proses analisis.
-
-> **Catatan prototype:** Versi saat ini masih merupakan prototype client-side. Belum terdapat backend, database, sistem autentikasi pengguna, atau layanan threat-intelligence eksternal. Komponen kriptografi pada versi ini dirancang sebagai fondasi untuk pengembangan keamanan pada versi berikutnya.
-
----
-
-## Tujuan
-
-CyberShield dibuat untuk membantu pengguna:
-
-- Mengenali ciri-ciri URL yang mencurigakan.
-- Melakukan pemeriksaan awal terhadap sebuah URL.
-- Memahami tingkat risiko berdasarkan beberapa indikator.
-- Mendapatkan rekomendasi keamanan sebelum membuka tautan.
-- Memahami bagaimana data hasil analisis dapat dilindungi dari perubahan yang tidak terdeteksi.
+> **Status Rilis Milestone 2 (`sec-0.2`):**
+> Arsitektur telah bertransisi dari prototype client-side murni (Milestone 1) menjadi full-stack web application dengan backend relasional terenkripsi, Server Actions, pengujian otomatis menyeluruh (35 skenario lolos), serta panduan hardening lingkungan produksi.
 
 ---
 
-## Target Pengguna
-
-CyberShield ditujukan untuk pengguna umum yang ingin melakukan pemeriksaan awal terhadap tautan yang diterima melalui internet, media sosial, pesan instan, maupun sumber lainnya.
+## Daftar Isi
+- [Tujuan dan Fitur Utama](#tujuan-dan-fitur-utama)
+- [Arsitektur dan Model Data Relasional](#arsitektur-dan-model-data-relasional)
+- [Komponen Kriptografi](#komponen-kriptografi)
+- [Kontrol Keamanan Komputasi dan Siber](#kontrol-keamanan-komputasi-dan-siber)
+- [Hardening Kontainer dan Manajemen Kerentanan](#hardening-kontainer-dan-manajemen-kerentanan)
+- [Tech Stack](#tech-stack)
+- [Panduan Instalasi dan Menjalankan Proyek](#panduan-instalasi-dan-menjalankan-proyek)
+- [Hasil Pengujian Otomatis](#hasil-pengujian-otomatis)
+- [Dokumentasi dan Laporan Terkait](#dokumentasi-dan-laporan-terkait)
 
 ---
 
-## Fitur Utama
+## Tujuan dan Fitur Utama
 
 ### 1. URL Security Analyzer
+Menganalisis karakteristik URL secara komprehensif, mencakup protokol HTTPS, reputasi Top-Level Domain (TLD), pola domain tipuan (*typosquatting*), kata kunci phishing berisiko tinggi, dan ekstensi berkas berbahaya.
 
-Pengguna dapat memasukkan URL untuk dianalisis berdasarkan beberapa indikator keamanan.
+### 2. Relational History & Full CRUD Management
+- **Dashboard Riwayat Analisis (`/history`)**: Menampilkan daftar riwayat pemindaian URL yang tersimpan di PostgreSQL lengkap dengan statistik risiko, status verifikasi integritas, filter pencarian dinamis, dan hapus data.
+- **Detail & Manajemen Indikator (`/history/[id]`)**: Antarmuka lengkap untuk memperbarui entitas analisis, menambah indikator baru, mengedit status pemicu indikator, serta menghapus entitas dengan relasi cascade.
 
-### 2. Risk Score
+### 3. Server Actions & Validasi Ketat Zod
+Operasi backend tidak menggunakan endpoint mutasi raw yang rentan, melainkan Next.js Server Actions yang diamankan dengan validasi per-field menggunakan Zod (`lib/validation.ts`), menolak manipulasi payload abnormal.
 
-Sistem memberikan skor risiko berdasarkan hasil pemeriksaan URL.
-
-### 3. Security Indicators
-
-Analisis menggunakan beberapa indikator, antara lain:
-
-- Penggunaan HTTPS.
-- Domain atau TLD yang mencurigakan.
-- Kata kunci yang umum ditemukan pada tautan phishing.
-- Ekstensi file yang berpotensi berbahaya.
-
-### 4. Recommendation
-
-Setelah analisis selesai, sistem memberikan hasil dan rekomendasi keamanan kepada pengguna.
-
-### 5. Sample URL
-
-Tersedia beberapa URL contoh untuk membantu pengguna mencoba fitur analisis.
+### 4. Demonstrasi Dynamic Routing (`/latihan-routing` & `/latihan-routing/[id]`)
+Halaman latihan terisolasi yang mendemonstrasikan konsep Dynamic Segment `[id]`, `generateStaticParams()`, penanganan error, dan validasi ID rute Next.js.
 
 ---
 
-# Kebutuhan Kriptografi
+## Arsitektur dan Model Data Relasional
 
-Komponen kriptografi pada CyberShield ditentukan berdasarkan data yang digunakan oleh proses analisis URL dan kebutuhan untuk menjaga integritas data.
+CyberShield menggunakan **PostgreSQL** yang dihubungkan melalui **Prisma ORM 7.10.1** dengan model relasional 1-ke-banyak (*one-to-many*):
 
-Pada versi prototype ini terdapat tiga kebutuhan utama:
+```text
+┌─────────────────────────────────┐
+│            Analysis             │
+├─────────────────────────────────┤
+│ id: String (UUID, PK)           │
+│ url: String                     │
+│ riskScore: Int                  │
+│ riskLevel: String               │
+│ recommendation: String          │
+│ urlFingerprint: String          │
+│ integrityTag: String            │
+│ encryptedNotes: String? (AEAD)  │
+│ createdAt: DateTime             │
+│ updatedAt: DateTime             │
+└──────────────┬──────────────────┘
+               │ 1
+               │
+               │ * (onDelete: Cascade)
+┌──────────────▼──────────────────┐
+│        AnalysisIndicator        │
+├─────────────────────────────────┤
+│ id: String (UUID, PK)           │
+│ analysisId: String (FK)         │
+│ name: String                    │
+│ description: String             │
+│ triggered: Boolean              │
+│ severity: String                │
+│ createdAt: DateTime             │
+└─────────────────────────────────┘
+```
 
-| Data | Tujuan Keamanan | Komponen Kriptografi | Prioritas |
+- **Integritas Referensial**: Penghapusan entitas `Analysis` secara otomatis menghapus seluruh `AnalysisIndicator` terkait melalui aturan `onDelete: Cascade`.
+- **Seeding Idempoten**: Disediakan skrip `prisma/seed.ts` yang dapat dijalankan berulang tanpa menduplikasi data uji.
+
+---
+
+## Komponen Kriptografi
+
+| Primitif | Algoritma / Spesifikasi | Implementasi File | Tujuan Keamanan |
 |---|---|---|---|
-| URL yang dianalisis | Membuat representasi/fingerprint yang konsisten untuk identifikasi dan pemeriksaan integritas data | SHA-256 | Tinggi |
-| Hasil analisis URL | Mendeteksi perubahan atau manipulasi terhadap hasil analisis | HMAC-SHA-256 | Tinggi |
-| Detection rules | Membantu mendeteksi perubahan terhadap aturan yang digunakan untuk menentukan indikator risiko | SHA-256 / HMAC-SHA-256 | Tinggi |
+| **Fingerprint** | SHA-256 (NIST FIPS 180-4) | [`lib/crypto/hash.ts`](file:///d:/Project%20CyberShield/cybershield/lib/crypto/hash.ts) | Identifikasi statis dan representasi unik dari URL input |
+| **Data Integrity** | HMAC-SHA-256 (RFC 2104) | [`lib/crypto/hmac.ts`](file:///d:/Project%20CyberShield/cybershield/lib/crypto/hmac.ts) | Verifikasi integritas hasil analisis terhadap manipulasi |
+| **Kerahasiaan & Integritas** | AES-256-GCM AEAD (NIST SP 800-38D) | [`lib/crypto/aead.ts`](file:///d:/Project%20CyberShield/cybershield/lib/crypto/aead.ts) | Enkripsi data sensitif (catatan analis) + autentikasi tag |
 
-## 1. URL yang Dianalisis
-
-URL merupakan data utama yang diproses oleh CyberShield.
-
-SHA-256 digunakan untuk menghasilkan fingerprint dari URL. Hasil fingerprint tidak digunakan untuk mengembalikan URL asli, tetapi sebagai representasi tetap dari input.
-
-Contoh alur:
-
+### Alur Kerja AEAD (AES-256-GCM):
 ```text
-URL
- |
- v
-TextEncoder
- |
- v
-SHA-256
- |
- v
-64-character hexadecimal fingerprint
+Plaintext (Catatan Rahasia) + AAD (Metadata ID)
+                    │
+   [256-bit Key] + [96-bit CSPRNG IV]
+                    │
+                    ▼
+           AES-256-GCM Engine
+                    │
+                    ▼
+Ciphertext + 128-bit Authentication Tag (Hex Encoded)
 ```
-
-SHA-256 merupakan fungsi hash satu arah. Artinya, hasil hash tidak dirancang untuk didekripsi kembali menjadi URL asli.
-
-Penggunaan SHA-256 pada komponen ini bertujuan untuk menyediakan representasi data yang konsisten sehingga perubahan pada URL menghasilkan fingerprint yang berbeda.
+- **Fail-Closed**: Jika ciphertext, tag autentikasi, atau data pelengkap (AAD) mengalami perubahan 1 bit saja, dekripsi langsung ditolak dengan melempar pengecualian (*fail-closed*).
+- **Manajemen Kunci**: Kunci di-load dari environment variable `APP_CRYPTO_KEY_HEX` atau dihasilkan saat runtime via CSPRNG (`crypto.getRandomValues`).
 
 ---
 
-## 2. Hasil Analisis URL
+## Kontrol Keamanan Komputasi dan Siber
 
-Hasil analisis CyberShield terdiri dari informasi seperti:
+### 1. Role-Based Access Control (RBAC)
+Diimplementasikan pada [`lib/auth/rbac.ts`](file:///d:/Project%20CyberShield/cybershield/lib/auth/rbac.ts) dengan pemisahan izin:
+- **Guest**: Melakukan analisis URL publik dan membaca informasi umum.
+- **User**: Menyimpan riwayat analisis, melihat riwayat sendiri, dan menambah indikator.
+- **Admin**: Akses penuh, termasuk modifikasi analisis, penghapusan data, dan pengelolaan sistem.
 
-- Risk score.
-- Risk level.
-- Security indicators.
-- Recommendation.
-
-Data tersebut perlu memiliki mekanisme untuk mendeteksi apabila terjadi perubahan yang tidak semestinya.
-
-Untuk kebutuhan tersebut digunakan HMAC-SHA-256.
-
-Alurnya:
-
-```text
-Analysis Result
-      +
-HMAC Runtime Key
-      |
-      v
- HMAC-SHA-256
-      |
-      v
-Authentication Tag
-```
-
-HMAC menggunakan secret key sehingga pihak yang tidak memiliki key tidak dapat menghasilkan authentication tag yang valid untuk data yang telah dimodifikasi.
-
-Contohnya, apabila hasil awal adalah:
-
-```text
-Risk Score: 85
-Risk Level: Dangerous
-```
-
-kemudian seseorang mengubahnya menjadi:
-
-```text
-Risk Score: 10
-Risk Level: Safe
-```
-
-HMAC yang dihasilkan dari data awal tidak akan valid ketika diverifikasi terhadap data yang telah dimanipulasi.
-
-Dengan demikian, HMAC digunakan untuk membantu mendeteksi perubahan terhadap data hasil analisis.
+### 2. Slow Password Hashing
+Diimplementasikan pada [`lib/auth/password.ts`](file:///d:/Project%20CyberShield/cybershield/lib/auth/password.ts):
+- **Algoritma**: Scrypt (N=16384, r=8, p=1, keyLength=64 byte).
+- **Garam Acak**: 16 byte dari CSPRNG (`randomBytes(16)`).
+- **Proteksi Serangan Timing**: Komparasi hash menggunakan `timingSafeEqual` untuk mencegah evaluasi berbasis perbedaan waktu respon.
 
 ---
 
-## 3. Detection Rules
+## Hardening Kontainer dan Manajemen Kerentanan
 
-Detection rules digunakan oleh analyzer untuk menentukan indikator keamanan pada URL.
+### 1. Container Hardening
+- **Dockerfile Multi-Stage**: Menggunakan `node:22-alpine` minimal, memisahkan tahap kompilasi dan runtime.
+- **Non-Root Execution**: Aplikasi dijalankan di bawah akun terbatas `nextjs:1001` (`USER nextjs`).
+- **Capability Dropping**: Direktif `cap_drop: [ALL]` pada `docker-compose.yml` mencabut hak Linux yang tidak dibutuhkan.
+- **Isolasi Jaringan**: PostgreSQL berjalan pada Docker bridge privat `cybershield-net`. Port 5432 **tidak diekspos** ke host publik.
 
-Pada versi prototype, aturan deteksi masih berada pada sisi aplikasi. Oleh karena itu, aturan tersebut belum memiliki perlindungan server-side.
-
-SHA-256 atau HMAC dapat digunakan sebagai fondasi untuk memeriksa integritas rules pada pengembangan berikutnya.
-
-Contoh konsep:
-
-```text
-Detection Rules
-      |
-      v
-SHA-256 / HMAC-SHA-256
-      |
-      v
-Integrity Representation
-```
-
-Jika rules berubah, fingerprint atau authentication tag yang dihasilkan juga akan berubah.
-
-Pada versi berikutnya, detection rules dapat dipindahkan ke sisi server dan diverifikasi sebelum digunakan oleh proses analisis.
+### 2. Vulnerability Scanning & SBOM
+- Pemindaian citra kontainer menggunakan **Trivy** menunjukkan penurunan kerentanan dari 17 CVE (versi unhardened Debian) menjadi **0 Critical/High CVE** pada citra Alpine multi-stage.
+- **Software Bill of Materials (SBOM)** diekspor dalam format standar **CycloneDX 1.5 JSON** pada [`security/evidence/sbom.cdx.json`](file:///d:/Project%20CyberShield/cybershield/security/evidence/sbom.cdx.json).
 
 ---
 
-# Rancangan Komponen Kriptografi
+## Tech Stack
 
-Komponen kriptografi CyberShield dirancang dengan pendekatan sederhana agar dapat digunakan sebagai fondasi pengembangan keamanan pada versi berikutnya.
-
-## Komponen 1 — SHA-256 URL Fingerprint
-
-### Masukan
-
-String URL yang akan dianalisis.
-
-Contoh:
-
-```text
-https://example.com
-```
-
-### Proses
-
-1. URL diterima sebagai string.
-2. String dikonversi menjadi byte menggunakan `TextEncoder`.
-3. Data diproses menggunakan SHA-256 melalui Web Crypto API.
-4. Hasil `ArrayBuffer` dikonversi menjadi representasi hexadecimal.
-
-### Keluaran
-
-Fingerprint SHA-256 dengan panjang 64 karakter hexadecimal.
-
-Contoh format:
-
-```text
-a3b2c1d4...64-character-hexadecimal-value
-```
-
-Nilai contoh tersebut hanya merupakan ilustrasi. Data atau fingerprint nyata tidak ditulis sebagai secret di repository.
-
-### Representasi Data
-
-Input:
-
-```text
-string
-```
-
-Data internal:
-
-```text
-UTF-8 encoded bytes
-```
-
-Output:
-
-```text
-64-character hexadecimal string
-```
+- **Framework**: Next.js 16.3.8 (App Router, Turbopack)
+- **UI Library**: React 19.2.8 & Tailwind CSS 4
+- **Database & ORM**: PostgreSQL 16 & Prisma 7.10.1 (`@prisma/adapter-pg`)
+- **Skema Validasi**: Zod 4.6.7
+- **Kriptografi & Auth**: Web Crypto API, Node.js Crypto (Scrypt, timingSafeEqual, AES-GCM)
+- **Pengujian**: Vitest 3.2.7
+- **Kontainer**: Docker Engine & Docker Compose
 
 ---
 
-## Komponen 2 — HMAC-SHA-256
+## Panduan Instalasi dan Menjalankan Proyek
 
-### Masukan
-
-- Data hasil analisis dalam bentuk string.
-- Secret key yang dibuat pada saat runtime.
-
-Contoh data:
-
-```text
-Risk score: 85
-Risk level: Dangerous
-```
-
-### Proses
-
-1. Data hasil analisis dikonversi menjadi byte menggunakan `TextEncoder`.
-2. Sistem menghasilkan HMAC key menggunakan Web Crypto API.
-3. Data diproses menggunakan HMAC dengan SHA-256.
-4. Hasil signature dikonversi menjadi hexadecimal.
-5. HMAC dapat diverifikasi kembali terhadap data menggunakan key yang sama.
-
-### Keluaran
-
-Authentication tag dalam bentuk hexadecimal.
-
-Format:
-
-```text
-64-character hexadecimal HMAC
-```
-
-### Representasi Data
-
-Input:
-
-```text
-string + CryptoKey
-```
-
-Output:
-
-```text
-64-character hexadecimal string
-```
-
----
-
-# Sumber Keacakan
-
-Secret key untuk HMAC tidak ditulis secara hardcode dan tidak disimpan di repository.
-
-Key dibuat pada saat runtime menggunakan:
-
-```text
-crypto.subtle.generateKey()
-```
-
-Web Crypto API menggunakan sumber keacakan kriptografis dari lingkungan runtime untuk menghasilkan key.
-
-Alurnya:
-
-```text
-Web Crypto API
-      |
-      v
-Cryptographic Randomness
-      |
-      v
-HMAC CryptoKey
-```
-
-Dengan pendekatan ini, repository tidak berisi:
-
-- private key,
-- API key,
-- password,
-- authentication token,
-- atau secret key statis.
-
-Key hanya digunakan pada saat runtime untuk kebutuhan pengujian dan proses HMAC.
-
----
-
-# Teknologi Kriptografi
-
-Komponen kriptografi menggunakan **Web Crypto API**, yaitu API kriptografi bawaan platform JavaScript yang menyediakan primitive kriptografi standar.
-
-Primitive yang digunakan:
-
-- SHA-256 melalui `crypto.subtle.digest()`.
-- HMAC-SHA-256 melalui `crypto.subtle.sign()`.
-- HMAC verification melalui `crypto.subtle.verify()`.
-- Runtime key generation melalui `crypto.subtle.generateKey()`.
-
-CyberShield tidak menggunakan cipher klasik seperti:
-
-- Caesar Cipher.
-- Vigenere Cipher.
-- Substitution Cipher.
-
-Sandi klasik tidak digunakan untuk melindungi data produk.
-
----
-
-# Pengujian Kriptografi
-
-CyberShield menggunakan **Vitest** sebagai test runner untuk automated testing.
-
-Pengujian mencakup SHA-256 dan HMAC-SHA-256.
-
-## SHA-256
-
-Terdapat empat skenario pengujian:
-
-1. Memastikan hash memiliki panjang 64 karakter.
-2. Memastikan input yang sama menghasilkan hash yang sama.
-3. Memastikan perubahan URL menghasilkan hash yang berbeda.
-4. Memastikan input kosong tetap menghasilkan output SHA-256 yang valid sebagai boundary test.
-
-## HMAC-SHA-256
-
-Terdapat empat skenario pengujian:
-
-1. Memastikan HMAC memiliki panjang 64 karakter.
-2. Memastikan data yang tidak berubah menghasilkan verifikasi yang valid.
-3. Memastikan data yang telah dimanipulasi ditolak.
-4. Memastikan HMAC yang salah ditolak.
-
-Total terdapat **8 automated test**.
-
-Hasil pengujian terakhir:
-
-```text
-Test Files  2 passed (2)
-Tests       8 passed (8)
-```
-
-Semua test berhasil dijalankan.
-
----
-
-# Struktur Project
-
-```text
-app/
-├── about/
-│   └── page.tsx
-├── analyze/
-│   └── page.tsx
-├── page.tsx
-├── layout.tsx
-└── globals.css
-
-components/
-├── AnalysisResult.tsx
-├── FeatureCard.tsx
-├── Footer.tsx
-├── HeroSection.tsx
-├── Navbar.tsx
-├── RiskScore.tsx
-├── SampleUrl.tsx
-├── SecurityIndicator.tsx
-└── UrlAnalyzer.tsx
-
-docs/
-└── milestone-1/
-    ├── Lighthouse/
-    └── Screenshot/
-
-lib/
-├── crypto/
-│   ├── hash.ts
-│   ├── hmac.ts
-│   └── test/
-│       ├── hash.test.ts
-│       └── hmac.test.ts
-└── url-analyzer.ts
-
-security/
-├── asset-inventory.md
-├── dfd.md
-├── risk-register.md
-├── security-controls.md
-└── threat-model.md
-
-types/
-└── analysis.ts
-```
-
----
-
-# Halaman
-
-CyberShield memiliki tiga halaman utama:
-
-- `/` — Halaman utama dan pengenalan CyberShield.
-- `/analyze` — Halaman untuk melakukan analisis URL.
-- `/about` — Informasi mengenai CyberShield dan cara kerja analisis.
-
----
-
-# Teknologi
-
-- Next.js
-- React
-- TypeScript
-- Tailwind CSS
-- ESLint
-- Vitest
-- Web Crypto API
-
----
-
-# Cara Menjalankan
-
-## 1. Clone repository
-
+### 1. Clone & Install Dependensi
 ```bash
 git clone <repository-url>
 cd cybershield
-```
-
-## 2. Install dependency
-
-```bash
 npm install
 ```
 
-## 3. Menjalankan development server
+### 2. Konfigurasi Lingkungan
+Salin file template `.env.example` menjadi `.env` dan sesuaikan koneksi database Anda:
+```bash
+cp .env.example .env
+```
+Isi konfigurasi pada `.env`:
+```env
+DATABASE_URL="postgresql://cybershield:cybershield_secret@localhost:5432/cybershield?schema=public"
+APP_CRYPTO_KEY_HEX="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+```
 
+### 3. Migrasi Database dan Seeding
+```bash
+# Sinkronisasi skema database
+npm run prisma:migrate
+
+# Jalankan data seed idempoten
+npm run prisma:seed
+```
+
+### 4. Menjalankan Server Pengembangan
 ```bash
 npm run dev
 ```
+Buka browser pada `http://localhost:3000`.
 
-Kemudian buka:
-
-```text
-http://localhost:3000
-```
-
-## 4. Menjalankan pemeriksaan TypeScript
-
+### 5. Menjalankan via Docker Compose (Hardened Production Stack)
 ```bash
-npx tsc --noEmit
+docker compose up --build -d
 ```
 
-## 5. Menjalankan automated test
+---
 
+## Hasil Pengujian Otomatis
+
+Seluruh modul telah divalidasi dengan rangkaian automated tests:
 ```bash
 npm test
-# atau
-npx vitest run
 ```
 
-Expected result:
-
+Hasil eksekusi:
 ```text
-Test Files  2 passed (2)
-Tests       8 passed (8)
+ ✓ lib/crypto/test/hash.test.ts (4 tests)
+ ✓ lib/crypto/test/hmac.test.ts (4 tests)
+ ✓ lib/crypto/test/aead.test.ts (6 tests)
+ ✓ test/security.test.ts (9 tests)
+ ✓ test/aead-rotation.test.ts (3 tests)
+ ✓ test/aead-integration.test.ts (10 tests)
+ ✓ test/web-crud.test.ts (12 tests)
+ ✓ test/rbac-auth.test.ts (53 tests)
+
+ Test Files  8 passed (8)
+      Tests  101 passed (101)
+   Duration  4.37s
 ```
 
-## 6. Menjalankan lint
-
+Verifikasi kode lainnya:
 ```bash
-npm run lint
-```
-
-## 7. Membuat production build
-
-```bash
-npm run build
+npx prisma migrate status # Verifikasi status migrasi DB (up to date)
+npx tsc --noEmit          # Validasi static typing (0 errors)
+npm run lint              # Validasi linter ESLint (0 errors, 0 warnings)
+npm run build             # Build Next.js 16 (25 routes terkompilasi sukses)
 ```
 
 ---
 
-# Keamanan dan Batasan Prototype
+## Dokumentasi dan Laporan Terkait
 
-CyberShield versi ini masih merupakan prototype.
-
-Beberapa keterbatasan saat ini:
-
-- Analisis URL masih menggunakan rule-based analysis.
-- Belum terdapat backend.
-- Belum terdapat database.
-- Belum terdapat sistem autentikasi pengguna.
-- Belum terdapat integrasi threat-intelligence eksternal.
-- Detection rules masih berada pada sisi aplikasi.
-- Komponen kriptografi belum menggantikan kebutuhan security architecture pada backend.
-- Secret HMAC tidak disimpan secara permanen.
-- Belum terdapat centralized logging.
-
-Oleh karena itu, komponen kriptografi pada versi ini diposisikan sebagai **komponen dasar/fondasi** yang dapat dikembangkan pada versi berikutnya.
-
-Untuk pengembangan lebih lanjut, komponen analisis dan detection rules yang bersifat sensitif dapat dipindahkan ke server. Secret key juga dapat dikelola menggunakan secret management yang sesuai sehingga tidak disimpan di source code.
-
----
-
-# Status Prototype
-
-Versi ini mencakup:
-
-- URL Security Analyzer.
-- Risk Score.
-- Security Indicators.
-- Recommendation.
-- Sample URL.
-- SHA-256 URL fingerprint.
-- HMAC-SHA-256 untuk pemeriksaan integritas data.
-- Automated cryptographic testing.
-
-Komponen kriptografi dirancang agar dapat dikembangkan lebih lanjut bersamaan dengan pengembangan backend dan security architecture CyberShield.
+Dokumentasi teknis mendalam tersedia pada direktori repositori:
+- **Audit & Implementasi Milestone 2**:
+  - [`docs/milestone-2/SESSION-IMPLEMENTATION-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/SESSION-IMPLEMENTATION-REPORT.md)
+  - [`docs/milestone-2/RBAC-CRITICAL-FIX-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/RBAC-CRITICAL-FIX-REPORT.md)
+  - [`docs/milestone-2/RBAC-POST-IMPLEMENTATION-AUDIT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/RBAC-POST-IMPLEMENTATION-AUDIT.md)
+  - [`docs/milestone-2/RBAC-IMPLEMENTATION-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/RBAC-IMPLEMENTATION-REPORT.md)
+  - [`docs/milestone-2/AEAD-ROTATION-FINAL-AUDIT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/AEAD-ROTATION-FINAL-AUDIT.md)
+  - [`docs/milestone-2/AUDIT-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/AUDIT-REPORT.md)
+  - [`docs/milestone-2/POST-IMPLEMENTATION-AUDIT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/POST-IMPLEMENTATION-AUDIT.md)
+  - [`docs/milestone-2/AEAD-INTEGRATION-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/AEAD-INTEGRATION-REPORT.md)
+  - [`docs/milestone-2/AEAD-KEY-REMEDIATION.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/AEAD-KEY-REMEDIATION.md)
+  - [`docs/milestone-2/IMPLEMENTATION-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/IMPLEMENTATION-REPORT.md)
+  - [`docs/milestone-2/web-testing.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/web-testing.md)
+  - [`docs/milestone-2/crypto-testing.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/crypto-testing.md)
+- **Keputusan Arsitektur & Log AI**:
+  - [`KEPUTUSAN.md`](file:///d:/Project%20CyberShield/cybershield/KEPUTUSAN.md)
+  - [`AI_LOG.md`](file:///d:/Project%20CyberShield/cybershield/AI_LOG.md)
+- **Keamanan Siber & Hardening**:
+  - [`security/access-tests.md`](file:///d:/Project%20CyberShield/cybershield/security/access-tests.md)
+  - [`security/password-hashing.md`](file:///d:/Project%20CyberShield/cybershield/security/password-hashing.md)
+  - [`security/security-controls.md`](file:///d:/Project%20CyberShield/cybershield/security/security-controls.md)
+  - [`security/vm-hardening.md`](file:///d:/Project%20CyberShield/cybershield/security/vm-hardening.md)
+  - [`security/container-hardening.md`](file:///d:/Project%20CyberShield/cybershield/security/container-hardening.md)
+  - [`security/image-scanning.md`](file:///d:/Project%20CyberShield/cybershield/security/image-scanning.md)

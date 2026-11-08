@@ -1,13 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fdfafb;
-  --foreground: #0f172a;
+  --background: #fff8fa;
+  --foreground: #29242a;
+
+  --primary: #d96c8a;
+  --primary-hover: #c65373;
+  --primary-soft: #f8e5eb;
+  --border-soft: #f1dde3;
+  --text-muted: #766b70;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-border-soft: var(--border-soft);
+  --color-text-muted: var(--text-muted);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -19,6 +31,6 @@ body {
 }
 
 ::selection {
-  background-color: #fce7f3;
-  color: #831843;
+  background-color: #f8e5eb;
+  color: #9f3f5e;
 }

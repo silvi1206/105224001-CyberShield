@@ -2,7 +2,8 @@
 
 import { useRef, useState, useId } from "react";
 import type { AnalysisResult as AnalysisResultType } from "@/types/analysis";
-import { analyzeUrl, validateUrl, SAMPLE_URLS } from "@/lib/url-analyzer";
+import { analyzeUrl, SAMPLE_URLS } from "@/lib/url-analyzer";
+import { urlSchema } from "@/lib/validation";
 import { sha256 } from "@/lib/crypto/hash";
 import {
   createHmac,
@@ -63,18 +64,75 @@ export default function UrlAnalyzer() {
       verified,
     });
 
+    // Send analysis result and its indicators to backend
+    const indicatorsPayload = [
+      {
+        type: "PROTOCOL",
+        status: analysisResult.protocol.isHttps ? "HTTPS" : "HTTP",
+        isAlert: !analysisResult.protocol.isHttps,
+        detail: analysisResult.protocol.detail,
+      },
+      {
+        type: "DOMAIN",
+        status: analysisResult.domainCheck.isSuspicious ? "Mencurigakan" : "Standar",
+        isAlert: analysisResult.domainCheck.isSuspicious,
+        detail: analysisResult.domainCheck.detail,
+      },
+      {
+        type: "KEYWORD",
+        status: analysisResult.keywordCheck.isTriggered ? "Terdeteksi" : "Nihil",
+        isAlert: analysisResult.keywordCheck.isTriggered,
+        detail: analysisResult.keywordCheck.isTriggered
+          ? `Kata pancingan: "${analysisResult.keywordCheck.keywords.join(", ")}"`
+          : "Tidak ditemukan kata umpan hadiah atau pemaksaan verifikasi.",
+      },
+      {
+        type: "EXTENSION",
+        status: analysisResult.extensionCheck.isDangerous ? "Bahaya" : "Bersih",
+        isAlert: analysisResult.extensionCheck.isDangerous,
+        detail: analysisResult.extensionCheck.isDangerous
+          ? `Tautan mengarah ke unduhan berkas ${analysisResult.extensionCheck.ext.toUpperCase()} (potensi malware)`
+          : "Tidak terdeteksi unduhan executable mencurigakan.",
+      },
+    ];
+
+    try {
+      const response = await fetch('/api/analysis', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          url: analysisResult.url,
+          riskScore: analysisResult.riskScore,
+          isSafe: analysisResult.isSafe,
+          recommendation: analysisResult.recommendation,
+          sha256: fingerprint,
+          hmac,
+          indicators: indicatorsPayload,
+        }),
+      });
+      if (!response.ok) {
+        const err = await response.json();
+        setError(err.message ?? 'Gagal menyimpan hasil analisis.');
+      }
+    } catch (err) {
+      console.error('Error saat menghubungi server:', err);
+      setError('Terjadi kesalahan saat menghubungi server.');
+    }
+
     setIsAnalyzing(false);
   };
 
   const handleAnalyze = () => {
-    const validationError = validateUrl(inputUrl);
+  const validationResult = urlSchema.safeParse(inputUrl);
 
-    if (validationError) {
-      setError(validationError);
-      setResult(null);
-      setCryptoResult(null);
-      return;
-    }
+  if (!validationResult.success) {
+    setError(validationResult.error.issues[0].message);
+    setResult(null);
+    setCryptoResult(null);
+    return;
+  }
 
     setError(null);
     setIsAnalyzing(true);
@@ -106,12 +164,12 @@ export default function UrlAnalyzer() {
   return (
     <div className="space-y-6">
       {/* Input Form Card */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-pink-100 shadow-xs">
+      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[#F1DDE3] shadow-xs">
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
             <label
               htmlFor={urlInputId}
-              className="block text-sm font-bold text-slate-800 mb-2"
+              className="block text-sm font-bold text-[#29242A] mb-2"
             >
               Masukkan URL yang ingin dianalisis
             </label>
@@ -132,7 +190,7 @@ export default function UrlAnalyzer() {
                   className={`w-full px-4 py-3 rounded-xl text-sm font-mono border transition-all focus:outline-none focus:ring-2 ${
                     error
                       ? "border-red-400 bg-red-50/30 focus:border-red-500 focus:ring-red-200"
-                      : "border-pink-200/80 bg-white focus:border-pink-500 focus:ring-pink-200"
+                      : "border-[#F1DDE3] bg-white focus:border-[#D96C8A] focus:ring-[#F8E5EB]"
                   }`}
                 />
 
@@ -162,7 +220,7 @@ export default function UrlAnalyzer() {
               <button
                 type="submit"
                 disabled={isAnalyzing}
-                className="px-6 py-3 rounded-xl font-bold text-sm text-white bg-pink-600 hover:bg-pink-700 disabled:bg-pink-300 disabled:cursor-not-allowed shadow-md shadow-pink-200/80 transition-all flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 shrink-0 active:scale-[0.99]"
+                className="px-6 py-3 rounded-xl font-bold text-sm text-white bg-[#D96C8A] hover:bg-[#C65373] disabled:bg-[#E9A0B3] disabled:cursor-not-allowed shadow-md shadow-[#F1DDE3]/80 transition-all flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D96C8A] focus-visible:ring-offset-2 shrink-0 active:scale-[0.99]"
               >
                 {isAnalyzing ? (
                   <>
@@ -186,11 +244,13 @@ export default function UrlAnalyzer() {
                         d="M4 12a8 8 0 018-8v8H4z"
                       />
                     </svg>
+
                     <span>Menganalisis...</span>
                   </>
                 ) : (
                   <>
                     <span>Analisis</span>
+
                     <svg
                       className="w-4 h-4"
                       fill="none"
@@ -213,7 +273,7 @@ export default function UrlAnalyzer() {
         </form>
 
         {/* Sample URLs */}
-        <div className="mt-5 pt-4 border-t border-pink-100">
+        <div className="mt-5 pt-4 border-t border-[#F1DDE3]">
           <SampleUrl samples={SAMPLE_URLS} onSelect={handleSampleSelect} />
         </div>
       </div>
@@ -221,13 +281,13 @@ export default function UrlAnalyzer() {
       {/* Loading State */}
       {isAnalyzing && (
         <div
-          className="p-6 rounded-2xl bg-pink-50/50 border border-pink-100 text-center animate-in fade-in duration-200"
+          className="p-6 rounded-2xl bg-[#FFF1F4] border border-[#F1DDE3] text-center animate-in fade-in duration-200"
           role="status"
           aria-label="Sedang menganalisis URL"
         >
           <div className="flex items-center justify-center gap-3">
             <svg
-              className="w-5 h-5 animate-spin text-pink-600"
+              className="w-5 h-5 animate-spin text-[#D96C8A]"
               fill="none"
               viewBox="0 0 24 24"
               aria-hidden="true"
@@ -240,6 +300,7 @@ export default function UrlAnalyzer() {
                 stroke="currentColor"
                 strokeWidth="4"
               />
+
               <path
                 className="opacity-75"
                 fill="currentColor"
@@ -247,7 +308,7 @@ export default function UrlAnalyzer() {
               />
             </svg>
 
-            <span className="text-sm font-semibold text-slate-700">
+            <span className="text-sm font-semibold text-[#5F565B]">
               Menganalisis parameter keamanan URL...
             </span>
           </div>

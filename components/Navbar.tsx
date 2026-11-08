@@ -1,19 +1,48 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { getCurrentUserAction, logoutAction } from "@/app/actions/auth";
+import type { SessionData } from "@/lib/auth/session";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
   { href: "/analyze", label: "Analyze" },
+  { href: "/history", label: "History" },
   { href: "/about", label: "About" },
+  { href: "/latihan-routing", label: "Latihan" },
 ] as const;
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [session, setSession] = useState<SessionData | null>(null);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    getCurrentUserAction().then((res) => {
+      if (isMounted && res.success && res.data) {
+        setSession(res.data);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [pathname]);
+
+  async function handleLogout() {
+    setIsLoggingOut(true);
+    await logoutAction();
+    setSession(null);
+    setIsLoggingOut(false);
+    router.push("/login");
+    router.refresh();
+  }
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/90 backdrop-blur-md border-b border-pink-100 shadow-[0_2px_16px_rgba(236,72,153,0.06)]">
+    <header className="sticky top-0 z-40 w-full bg-white/90 backdrop-blur-md border-b border-[#F1DDE3] shadow-[0_2px_16px_rgba(217,108,138,0.06)]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
         {/* Brand */}
         <Link
@@ -21,7 +50,7 @@ export default function Navbar() {
           className="flex items-center gap-2.5 group"
           aria-label="CyberShield — Kembali ke halaman utama"
         >
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-pink-600 via-pink-500 to-rose-400 flex items-center justify-center text-white shadow-md shadow-pink-200/80 transition-transform group-hover:scale-105">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#C65373] via-[#D96C8A] to-[#E9A0B3] flex items-center justify-center text-white shadow-md shadow-[#F1DDE3]/80 transition-transform group-hover:scale-105">
             <svg
               className="w-5 h-5"
               fill="none"
@@ -37,41 +66,92 @@ export default function Navbar() {
               />
             </svg>
           </div>
+
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="text-base sm:text-lg font-black tracking-tight text-slate-900">
-                Cyber<span className="text-pink-600">Shield</span>
+              <span className="text-base sm:text-lg font-black tracking-tight text-[#29242A]">
+                Cyber<span className="text-[#D96C8A]">Shield</span>
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 font-medium hidden sm:block">
+
+            <p className="text-[11px] text-[#766B70] font-medium hidden sm:block">
               URL Security Analyzer
             </p>
           </div>
         </Link>
 
-        {/* Navigation */}
-        <nav aria-label="Navigasi utama">
-          <ul className="flex items-center gap-1">
-            {NAV_LINKS.map((link) => {
-              const isActive = pathname === link.href;
-              return (
-                <li key={link.href}>
-                  <Link
-                    href={link.href}
-                    className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 ${
-                      isActive
-                        ? "bg-pink-50 text-pink-700 border border-pink-200/80 shadow-xs"
-                        : "text-slate-600 hover:text-pink-600 hover:bg-pink-50/50"
+        {/* Navigation & Auth */}
+        <div className="flex items-center gap-3">
+          <nav aria-label="Navigasi utama">
+            <ul className="flex items-center gap-1">
+              {NAV_LINKS.map((link) => {
+                const isActive =
+                  pathname === link.href ||
+                  (link.href !== "/" && pathname.startsWith(link.href));
+
+                return (
+                  <li key={link.href}>
+                    <Link
+                      href={link.href}
+                      className={`px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D96C8A] focus-visible:ring-offset-2 ${
+                        isActive
+                          ? "bg-[#F8E5EB] text-[#A64463] border border-[#F1DDE3] shadow-xs"
+                          : "text-[#5F565B] hover:text-[#C65373] hover:bg-[#FFF1F4]"
+                      }`}
+                      aria-current={isActive ? "page" : undefined}
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          {/* Auth Controls */}
+          <div className="flex items-center pl-2 border-l border-[#F1DDE3] gap-2">
+            {session ? (
+              <div className="flex items-center gap-2">
+                <div className="hidden md:flex flex-col items-end">
+                  <span className="text-xs font-bold text-[#29242A] leading-tight">
+                    {session.name}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                      session.role === "admin"
+                        ? "bg-purple-100 text-purple-700 border border-purple-200"
+                        : "bg-[#F8E5EB] text-[#A64463] border border-[#F1DDE3]"
                     }`}
-                    aria-current={isActive ? "page" : undefined}
                   >
-                    {link.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+                    {session.role.toUpperCase()}
+                  </span>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  disabled={isLoggingOut}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-[#A64463] bg-[#F8E5EB] hover:bg-rose-100 border border-[#F1DDE3] transition-colors cursor-pointer"
+                >
+                  {isLoggingOut ? "Keluar..." : "Keluar"}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href="/login"
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-[#5F565B] hover:text-[#C65373] hover:bg-[#FFF1F4] transition-all"
+                >
+                  Masuk
+                </Link>
+                <Link
+                  href="/register"
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#C65373] to-[#D96C8A] hover:opacity-95 shadow-xs transition-all"
+                >
+                  Daftar
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </header>
   );

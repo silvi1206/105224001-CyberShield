@@ -28,7 +28,7 @@ export default function AnalysisResult({
       aria-label="Hasil analisis URL"
     >
       {/* Result Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-pink-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F1DDE3]">
         <div className="flex items-center gap-3">
           <div
             className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-sm ${
@@ -53,7 +53,7 @@ export default function AnalysisResult({
                   : "Peringatan: Tautan Mencurigakan!"}
               </h3>
 
-              <span className="text-[10px] font-bold text-pink-700 bg-pink-50 px-2 py-0.5 rounded-full border border-pink-200 hidden sm:inline-block">
+              <span className="text-[10px] font-bold text-[#A64463] bg-[#F8E5EB] px-2 py-0.5 rounded-full border border-[#F1DDE3] hidden sm:inline-block">
                 Evaluasi CyberShield
               </span>
             </div>
@@ -112,14 +112,14 @@ export default function AnalysisResult({
 
       {/* Cryptographic Integrity */}
       {cryptoResult && (
-        <div className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+        <div className="mt-4 p-4 rounded-xl bg-[#FFF8FA] border border-[#F1DDE3]">
           <div className="flex items-center justify-between gap-3 mb-3">
             <div>
-              <h4 className="text-sm font-bold text-slate-900">
+              <h4 className="text-sm font-bold text-[#29242A]">
                 Integritas Kriptografi
               </h4>
 
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-[#766B70] mt-0.5">
                 Fingerprint URL dan verifikasi hasil analisis
               </p>
             </div>
@@ -139,21 +139,21 @@ export default function AnalysisResult({
 
           <div className="space-y-3">
             <div>
-              <p className="text-xs font-semibold text-slate-600 mb-1">
+              <p className="text-xs font-semibold text-[#5F565B] mb-1">
                 SHA-256 URL Fingerprint
               </p>
 
-              <code className="block text-[11px] sm:text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded-lg p-2 break-all">
+              <code className="block text-[11px] sm:text-xs font-mono text-[#5F565B] bg-white border border-[#F1DDE3] rounded-lg p-2 break-all">
                 {cryptoResult.fingerprint}
               </code>
             </div>
 
             <div>
-              <p className="text-xs font-semibold text-slate-600 mb-1">
+              <p className="text-xs font-semibold text-[#5F565B] mb-1">
                 HMAC-SHA-256
               </p>
 
-              <code className="block text-[11px] sm:text-xs font-mono text-slate-700 bg-white border border-slate-200 rounded-lg p-2 break-all">
+              <code className="block text-[11px] sm:text-xs font-mono text-[#5F565B] bg-white border border-[#F1DDE3] rounded-lg p-2 break-all">
                 {cryptoResult.hmac}
               </code>
             </div>
