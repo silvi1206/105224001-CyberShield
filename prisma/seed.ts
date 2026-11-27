@@ -173,6 +173,15 @@ const SEED_DATA: SeedAnalysisData[] = [
       },
     ],
   },
+  {
+    url: "https://portal-akademik-universitas.ac.id",
+    riskScore: 5,
+    isSafe: true,
+    recommendation:
+      "Tautan portal akademik resmi institusi pendidikan tinggi. Aman diakses untuk keperluan perkuliahan.",
+    encryptedNotes: "Record analisis tanpa indikator berelasi untuk pengujian skenario hapus item Modul 7.",
+    indicators: [],
+  },
 ];
 
 export async function main() {

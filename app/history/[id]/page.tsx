@@ -54,6 +54,7 @@ export default function HistoryDetailPage({ params }: PageProps) {
   const [showEditAnalysis, setShowEditAnalysis] = useState(false);
   const [editRecommendation, setEditRecommendation] = useState("");
   const [editRiskScore, setEditRiskScore] = useState(0);
+  const [editIsSafe, setEditIsSafe] = useState("true");
   const [editNotes, setEditNotes] = useState("");
 
   // Form states for Creating Indicator
@@ -62,6 +63,8 @@ export default function HistoryDetailPage({ params }: PageProps) {
   const [newStatus, setNewStatus] = useState("Peringatan");
   const [newIsAlert, setNewIsAlert] = useState(true);
   const [newDetail, setNewDetail] = useState("");
+  // Modul 7 (Perbaikan Galat 4 - Issue #14): nilai turunan dihitung langsung saat render tanpa state sisa & useEffect
+  const sisaKarakterDetail = 500 - newDetail.length;
 
   // Form states for Editing Indicator
   const [editingIndicator, setEditingIndicator] = useState<Indicator | null>(null);
@@ -79,6 +82,7 @@ export default function HistoryDetailPage({ params }: PageProps) {
         setAnalysis(item);
         setEditRecommendation(item.recommendation);
         setEditRiskScore(item.riskScore);
+        setEditIsSafe(String(item.isSafe));
         setEditNotes(item.encryptedNotes ?? "");
         setError(null);
       } else {
@@ -103,6 +107,7 @@ export default function HistoryDetailPage({ params }: PageProps) {
             setAnalysis(item);
             setEditRecommendation(item.recommendation);
             setEditRiskScore(item.riskScore);
+            setEditIsSafe(String(item.isSafe));
             setEditNotes(item.encryptedNotes ?? "");
             setError(null);
           } else {
@@ -134,7 +139,7 @@ export default function HistoryDetailPage({ params }: PageProps) {
       const res = await updateAnalysisAction(analysis.id, {
         recommendation: editRecommendation,
         riskScore: Number(editRiskScore),
-        isSafe: Number(editRiskScore) < 30,
+        isSafe: editIsSafe as unknown as boolean,
         encryptedNotes: editNotes.trim() ? editNotes : null,
       });
 
@@ -382,7 +387,7 @@ export default function HistoryDetailPage({ params }: PageProps) {
             <h3 className="text-sm font-bold text-slate-900">
               Edit Informasi Rekomendasi & Catatan (Server Action UPDATE)
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Risk Score (0 - 100)
@@ -396,6 +401,21 @@ export default function HistoryDetailPage({ params }: PageProps) {
                   className="w-full px-3 py-2 rounded-lg text-xs border border-[#F1DDE3] bg-white text-slate-800"
                   required
                 />
+              </div>
+              <div>
+                <label htmlFor="isSafe" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Status Keamanan
+                </label>
+                <select
+                  id="isSafe"
+                  name="isSafe"
+                  value={editIsSafe}
+                  onChange={(e) => setEditIsSafe(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg text-xs border border-[#F1DDE3] bg-white text-slate-800"
+                >
+                  <option value="true">Aman (Tersedia)</option>
+                  <option value="false">Berisiko (Tidak aman)</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -554,17 +574,23 @@ export default function HistoryDetailPage({ params }: PageProps) {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="detail" className="block text-xs font-semibold text-slate-700 mb-1">
                 Deskripsi / Temuan Rinci
               </label>
               <textarea
+                id="detail"
+                name="detail"
                 rows={2}
+                maxLength={500}
                 value={newDetail}
                 onChange={(e) => setNewDetail(e.target.value)}
                 placeholder="Rincian hasil temuan indikator pada URL..."
                 className="w-full px-3 py-2 rounded-lg text-xs border border-[#F1DDE3] bg-white text-slate-800"
                 required
               />
+              <p className="mt-1 text-xs text-slate-500">
+                {sisaKarakterDetail} karakter tersisa
+              </p>
             </div>
 
             <div className="flex justify-end gap-2">

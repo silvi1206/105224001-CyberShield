@@ -12,7 +12,12 @@ const adapter = new PrismaPg({
 
 export const prisma =
   globalForPrisma.prisma ??
-  new PrismaClient({ adapter });
+  new PrismaClient({
+    adapter,
+    // Modul 7: tampilkan setiap query SQL di terminal.
+    // Hapus "query" setelah praktikum agar log tidak terlalu ramai.
+    log: ["query", "warn", "error"],
+  });
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

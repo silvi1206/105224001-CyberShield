@@ -2,6 +2,11 @@ import { z } from "zod";
 
 export const uuidSchema = z.string().uuid("ID analisis tidak valid.");
 
+// Modul 7 (Perbaikan Galat 1 - Issue #11):
+// Memakai z.stringbool() dari Zod 4 yang memetakan "true" -> true dan "false" -> false
+// serta menolak nilai string lain (menggantikan z.coerce.boolean() yang keliru mengubah "false" menjadi true).
+export const statusBooleanSchema = z.union([z.boolean(), z.stringbool()]);
+
 export const urlSchema = z
   .string()
   .trim()
@@ -37,7 +42,7 @@ export const createAnalysisSchema = z.object({
     .number()
     .min(0, "riskScore minimal 0")
     .max(100, "riskScore maksimal 100"),
-  isSafe: z.boolean(),
+  isSafe: statusBooleanSchema,
   recommendation: z
     .string()
     .trim()
@@ -73,7 +78,7 @@ export const updateAnalysisSchema = z
       .min(0, "riskScore minimal 0")
       .max(100, "riskScore maksimal 100")
       .optional(),
-    isSafe: z.boolean().optional(),
+    isSafe: statusBooleanSchema.optional(),
     recommendation: z
       .string()
       .trim()
@@ -187,3 +192,27 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+/**
+ * Skema FormData untuk pembaruan entitas Analysis (Modul 7 - Perbaikan Galat 1).
+ * Menggunakan z.stringbool() dari Zod 4 agar nilai select "false" dipetakan ke boolean false,
+ * bukan true seperti pada z.coerce.boolean().
+ */
+export const skemaUpdateAnalisisForm = z.object({
+  riskScore: z.coerce
+    .number()
+    .int("riskScore harus berupa bilangan bulat")
+    .min(0, "riskScore minimal 0")
+    .max(100, "riskScore maksimal 100"),
+  recommendation: z
+    .string()
+    .trim()
+    .min(3, "Rekomendasi minimal 3 karakter.")
+    .max(1000, "Rekomendasi maksimal 1000 karakter."),
+  encryptedNotes: z.string().trim().max(2000).optional(),
+  // "true" -> true, "false" -> false; nilai lain menjadi galat validasi
+  isSafe: z.stringbool(),
+});
+
+export type MasukanUpdateAnalisisForm = z.infer<typeof skemaUpdateAnalisisForm>;
+

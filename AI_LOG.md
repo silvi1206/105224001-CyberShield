@@ -98,8 +98,56 @@ Pada Milestone 2, cakupan diperluas mencakup pemenuhan target tiga mata kuliah s
 - **Proteksi CSRF untuk API Routes Mutasi**:
   - Validasi kesesuaian header `Origin` vs `Host` pada modul [`lib/auth/csrf.ts`](file:///d:/Project%20CyberShield/cybershield/lib/auth/csrf.ts) untuk seluruh rute API mutasi (POST, PATCH, DELETE).
 - **Pengujian & Dokumentasi**:
-  - 13 skenario automated test siklus hidup sesi dan CSRF (`SESS-01` s/d `SESS-13`) pada [`test/rbac-auth.test.ts`](file:///d:/Project%20CyberShield/cybershield/test/rbac-auth.test.ts).
-  - Laporan implementasi lengkap pada [`docs/milestone-2/SESSION-IMPLEMENTATION-REPORT.md`](file:///d:/Project%20CyberShield/cybershield/docs/milestone-2/SESSION-IMPLEMENTATION-REPORT.md).
+  - 13 skenario automated test siklus hidup sesi dan CSRF (`SESS-01` s/d `SESS-13`) pada [`test/rbac-auth.test.ts`](file:///d:/webprak/week7/test/rbac-auth.test.ts).
+  - Laporan implementasi lengkap pada `docs/milestone-2/SESSION-IMPLEMENTATION-REPORT.md`.
+
+### E. Modul 7 — Debugging dan Telaah Kode Kritis terhadap Kode Usulan AI
+Pada Modul 7, dilakukan audit dan penelusuran galat (*debugging*) menggunakan **VS Code Node.js Debugger (`--inspect`)**, **Chrome DevTools (Network & Sources)**, **React Developer Tools (Components)**, serta **Log Query Prisma** terhadap empat pola galat yang dihasilkan oleh kode usulan AI:
+
+1. **Galat 1 (Issue #11) — Konversi Boolean Keliru dengan `z.coerce.boolean()`**:
+   - **Kode Awal AI**: Menggunakan `z.coerce.boolean()` untuk memvalidasi nilai `<select>` bertipe string `"true"` dan `"false"` pada status ketersediaan/keamanan (`isSafe` / `tersedia`).
+   - **Galat yang Ditemukan**: Di bawah layar, `z.coerce.boolean()` memanggil `Boolean(input)`. Karena di JavaScript `Boolean("false")` bernilai `true` (string tidak kosong selalu *truthy*), pilihan `"Tidak tersedia"` / `"Berisiko (Tidak aman)"` selalu tersimpan sebagai `true` di PostgreSQL.
+   - **Perbaikan Pengembang**: Mengganti `z.coerce.boolean()` menjadi `z.stringbool()` dari Zod 4 pada [`lib/validation.ts`](file:///d:/webprak/week7/lib/validation.ts) yang secara eksplisit memetakan `"true"` ke `true`, `"false"` ke `false`, dan menolak string lain sebagai galat validasi.
+   - **Verifikasi**: Evaluasi Debug Console VS Code pada breakpoint Server Action membuktikan `hasil.data.isSafe === false` saat payload Network mengirimkan `"false"`, dengan tingkat keberhasilan 5 dari 5 percobaan.
+
+2. **Galat 2 (Issue #12) — `redirect()` Tertelan Blok `try/catch` pada Aksi Hapus**:
+   - **Kode Awal AI**: Memanggil `redirect("/history")` (atau `redirect("/katalog")`) di dalam blok `try { ... } catch (e) { console.log("Gagal menghapus"); }`.
+   - **Galat yang Ditemukan**: Fungsi `redirect()` pada Next.js bekerja dengan melempar pengecualian kontrol alur khusus `NEXT_REDIRECT` (memiliki `e.message === "NEXT_REDIRECT"` dan `e.digest` berawalan `"NEXT_REDIRECT;"`). Blok `catch` menangkap galat tersebut sehingga navigasi ke halaman daftar batal dan terminal mencetak `"Gagal menghapus"` meskipun baris di PostgreSQL sebenarnya sudah terhapus.
+   - **Perbaikan Pengembang**: Memindahkan pemanggilan `revalidatePath()` dan `redirect()` ke luar blok `try/catch` pada [`app/actions/analysis.ts`](file:///d:/webprak/week7/app/actions/analysis.ts).
+   - **Verifikasi**: Menghapus entitas tanpa indikator berelasi langsung mengalihkan peramban ke `/history` tanpa memicu log galat palsu pada 5 dari 5 percobaan.
+
+3. **Galat 3 (Issue #13) — Pelanggaran Foreign Key `P2003` dan Galat `P2025` Ditelan `catch` Kosong**:
+   - **Kode Awal AI**: Menjalankan `prisma.analysis.delete({ where: { id } })` (atau `prisma.item.delete`) tanpa menangani entitas anak berelasi dan membungkusnya dengan `catch (e) { console.log("Gagal menghapus"); }` yang menelan objek galat (melanggar *OWASP Top 10:2025 A10 Mishandling of Exceptional Conditions*).
+   - **Galat yang Ditemukan**: Saat menghapus entitas induk yang masih dirujuk oleh entitas anak (`AnalysisIndicator` / `Ulasan`) dengan aturan *foreign key constraint*, Prisma melempar `PrismaClientKnownRequestError` dengan `code: 'P2003'`. Karena galat ditelan `catch`, penghapusan gagal diam-diam dan pengguna tidak mendapatkan umpan balik apa pun. Demikian pula saat menghapus item yang sudah dihapus di tab lain (`code: 'P2025'`).
+   - **Perbaikan Pengembang**:
+     - Membungkus penghapusan entitas anak (`deleteMany`) dan entitas induk (`delete`) secara atomik di dalam `await prisma.$transaction([...])` pada [`app/actions/analysis.ts`](file:///d:/webprak/week7/app/actions/analysis.ts).
+     - Menghapus `catch` penelan galat dan membuat *Client Component Error Boundary* pada [`app/history/[id]/error.tsx`](file:///d:/webprak/week7/app/history/[id]/error.tsx) serta [`app/katalog/[id]/error.tsx`](file:///d:/webprak/week7/app/katalog/[id]/error.tsx) yang menampilkan pesan ramah beserta `error.digest` dan tombol `retry()`.
+   - **Verifikasi**: Penghapusan entitas berelasi mengeksekusi `BEGIN`, `DELETE FROM "AnalysisIndicator"`, `DELETE FROM "Analysis"`, dan `COMMIT` secara utuh di log `prisma:query`. Skenario uji hapus ganda dua tab memicu `P2025` yang ditangkap dengan benar oleh `error.tsx`.
+
+4. **Galat 4 (Issue #14) — Penghitung Sisa Karakter Tidak Berubah Akibat `useEffect` dengan Dependensi Kosong `[]`**:
+   - **Kode Awal AI**: Menyimpan sisa karakter pada state terpisah `const [sisa, setSisa] = useState(500)` (atau `280`) dan memperbaruinya di dalam `useEffect(() => { setSisa(500 - detail.length); }, [])`.
+   - **Galat yang Ditemukan**: Inspeksi React Developer Tools (tab Components) dan breakpoint DevTools Sources membuktikan bahwa efek hanya berjalan saat komponen pertama kali dipasang (*mount*) karena larik dependensi kosong `[]`. Saat pengguna mengetik, state teks berubah tetapi `sisa` terkunci permanen di nilai awal.
+   - **Perbaikan Pengembang**: Menghapus `useState` kedua dan `useEffect`, lalu menghitung nilai turunan (*derived state*) secara langsung saat *render*: `const sisaKarakterDetail = 500 - newDetail.length` pada [`app/history/[id]/page.tsx`](file:///d:/webprak/week7/app/history/[id]/page.tsx).
+   - **Verifikasi**: Komponen kini hanya memiliki satu state untuk input teks, satu kali *render* per ketikan, penghitung sisa karakter memperbarui nilai secara seketika, serta lolos `npm run lint` dan `npx tsc --noEmit` tanpa peringatan `react-hooks/exhaustive-deps`.
+
+### E. Modul 7 — Debugging dan Telaah Kritis Kode Hasil AI
+Pada Modul 7, dilakukan penelusuran bukti (*evidence-based debugging*) menggunakan VS Code Server Debugger (`--inspect`), Chrome DevTools (Network & Sources), React Developer Tools (Components), dan log query Prisma (`log: ["query", "warn", "error"]`) terhadap kode usulan AI pada fitur CRUD entitas `Analysis` (Item) dan `AnalysisIndicator` (Ulasan/Indikator):
+1. **Galat 1 — Status Keamanan/Ketersediaan (`isSafe` / `tersedia`) Selalu Bernilai `true` (Issue #11)**:
+   - *Kode Usulan AI*: Menggunakan `z.coerce.boolean()` pada skema validasi Zod untuk memvalidasi input `<select>` bernilai string `"true"` dan `"false"`.
+   - *Akar Penyebab*: `z.coerce.boolean()` memanggil konstruktor JavaScript `Boolean(input)` di mana string tidak kosong `"false"` dievaluasi menjadi `true` (`Boolean("false") === true`).
+   - *Perbaikan & Verifikasi*: Mengganti `z.coerce.boolean()` dengan `z.stringbool()` (Zod 4) pada [`lib/validation.ts`](file:///d:/webprak/week7/lib/validation.ts) yang memetakan `"true"` ke `true`, `"false"` ke `false`, dan menolak string lainnya. Diverifikasi dengan breakpoint debugger VS Code dan lima kali uji reproduksi (5/5 berhasil menyimpan `false`).
+2. **Galat 2 — Navigasi `redirect()` Batal dan Tertelan Blok `catch` saat Hapus Item Tanpa Relasi (Issue #12)**:
+   - *Kode Usulan AI*: Memanggil `redirect("/history")` (atau `redirect("/katalog")`) di dalam blok `try { ... } catch (e) { console.log("Gagal menghapus"); }`.
+   - *Akar Penyebab*: Fungsi `redirect()` di Next.js bekerja dengan melempar pengecualian kontrol alur khusus `NEXT_REDIRECT` (`e.digest` diawali `'NEXT_REDIRECT;...'`). Karena berada di dalam blok `try`, pengecualian ini ditangkap oleh `catch`, membatalkan perpindahan halaman dan mencetak log palsu `"Gagal menghapus"` meskipun data telah terhapus di PostgreSQL.
+   - *Perbaikan & Verifikasi*: Memindahkan pemanggilan `revalidatePath()` dan `redirect()` ke luar blok `try/catch` pada [`app/actions/analysis.ts`](file:///d:/webprak/week7/app/actions/analysis.ts).
+3. **Galat 3 — Penghapusan Entitas Berelasi Gagal Diam-diam Akibat Foreign Key `P2003` yang Ditelan `catch` (Issue #13)**:
+   - *Kode Usulan AI*: Menjalankan `prisma.analysis.delete` (atau `prisma.item.delete`) tanpa menangani entitas anak yang merujuknya dan menelan `PrismaClientKnownRequestError` (`code: 'P2003'`) di dalam `catch` yang hanya mencetak `"Gagal menghapus"`.
+   - *Akar Penyebab*: Pelanggaran *foreign key constraint* (`P2003`) saat menghapus entitas induk yang masih memiliki record anak, ditambah pola *error swallowing* (OWASP Top 10:2025 A10 *Mishandling of Exceptional Conditions*).
+   - *Perbaikan & Verifikasi*: Menetapkan aturan produk penghapusan berantai secara atomik menggunakan `await prisma.$transaction([prisma.analysisIndicator.deleteMany({ where: { analysisId: id } }), prisma.analysis.delete({ where: { id } })])` pada [`app/actions/analysis.ts`](file:///d:/webprak/week7/app/actions/analysis.ts), menghapus `catch` penelan galat, serta membuat Client Component Error Boundary [`app/history/[id]/error.tsx`](file:///d:/webprak/week7/app/history/[id]/error.tsx) dan [`app/katalog/[id]/error.tsx`](file:///d:/webprak/week7/app/katalog/[id]/error.tsx) dengan prop `retry()` untuk menangkap galat tak terduga seperti `P2025` (record sudah dihapus di tab lain).
+4. **Galat 4 — Penghitung Sisa Karakter Tidak Berubah Saat Mengetik pada Formulir Indikator/Ulasan (Issue #14)**:
+   - *Kode Usulan AI*: Menyimpan `sisa` dalam `useState(500)` (atau `useState(280)`) terpisah dan memperbaruinya di dalam `useEffect(() => { setSisa(500 - detail.length); }, [])` dengan larik dependensi kosong `[]`.
+   - *Akar Penyebab*: Larik dependensi kosong `[]` membuat efek hanya dijalankan saat komponen pertama kali dipasang (*mount*) dan tidak pernah dijalankan ulang saat state teks berubah ketika pengguna mengetik.
+   - *Perbaikan & Verifikasi*: Menghapus state `sisa` dan `useEffect`, lalu menghitung nilai turunan secara langsung saat *render* (`const sisaKarakterDetail = 500 - newDetail.length;`) pada [`app/history/[id]/page.tsx`](file:///d:/webprak/week7/app/history/[id]/page.tsx). Diverifikasi melalui React Developer Tools (hanya satu state teks, satu render per ketikan) serta `npm run lint` dan `npx tsc --noEmit` bersih tanpa peringatan.
 
 ---
 

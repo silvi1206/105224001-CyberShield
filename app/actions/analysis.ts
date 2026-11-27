@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { encryptNote, decryptNote } from "@/lib/crypto/aead";
 import { hasPermission } from "@/lib/auth/rbac";
@@ -412,7 +413,13 @@ export async function deleteAnalysisAction(
       };
     }
 
-    await prisma.analysis.delete({ where: { id } });
+    // Modul 7 (Perbaikan Galat 2 & 3 - Issue #12, #13):
+    // Keputusan produk: seluruh indikator keamanan terkait ikut terhapus bersama analisis induknya
+    // secara atomik dalam satu transaksi (keduanya berhasil atau keduanya batal, mencegah P2003).
+    await prisma.$transaction([
+      prisma.analysisIndicator.deleteMany({ where: { analysisId: id } }),
+      prisma.analysis.delete({ where: { id } }),
+    ]);
 
     safeRevalidate("/history");
 
@@ -427,4 +434,21 @@ export async function deleteAnalysisAction(
       message: "Terjadi kesalahan server saat menghapus data analisis.",
     };
   }
+}
+
+/**
+ * Server Action Form Hapus Analisis (Modul 7 — Perbaikan Galat 2 & 3):
+ * - Menghapus indikator berelasi dan analisis induk dalam satu prisma.$transaction([])
+ * - Galat tak terduga (misalnya P2025 saat record sudah dihapus di tab lain) tidak ditelan:
+ *   dicatat di terminal dan ditangkap oleh app/history/[id]/error.tsx
+ * - redirect("/history") dipanggil di luar try/catch karena redirect() melempar NEXT_REDIRECT
+ */
+export async function hapusAnalysisFormAction(id: string): Promise<void> {
+  await prisma.$transaction([
+    prisma.analysisIndicator.deleteMany({ where: { analysisId: id } }),
+    prisma.analysis.delete({ where: { id } }),
+  ]);
+
+  safeRevalidate("/history");
+  redirect("/history");
 }
