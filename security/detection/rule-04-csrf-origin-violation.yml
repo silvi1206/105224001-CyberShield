@@ -1,0 +1,18 @@
+id: RULE-04
+title: Deteksi Percobaan Serangan Cross-Origin CSRF Berulang
+status: active
+severity: MEDIUM
+mitre_attack:
+  tactic: Initial Access (TA0001)
+  technique: Exploit Public-Facing Application (T1190)
+logsource:
+  product: cybershield
+  service: cybershield-app
+detection:
+  event_type: security.csrf.rejected
+  group_by: source_ip
+  threshold: 2
+  window_seconds: 300
+false_positives:
+  - Salah konfigurasi variabel APP_ORIGIN setelah perpindahan domain/reverse proxy.
+response_playbook: security/playbooks/pb-01-credential-compromise.md

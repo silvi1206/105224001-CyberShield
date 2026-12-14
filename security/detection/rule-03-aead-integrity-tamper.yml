@@ -1,0 +1,18 @@
+id: RULE-03
+title: Deteksi Kegagalan Integritas Kriptografi AEAD AES-256-GCM (Potensi Tampering DB)
+status: active
+severity: CRITICAL
+mitre_attack:
+  tactic: Impact (TA0040)
+  technique: Stored Data Manipulation (T1565.001)
+logsource:
+  product: cybershield
+  service: cybershield-app
+detection:
+  event_type: crypto.aead.integrity_error
+  group_by: resource
+  threshold: 1
+  window_seconds: 300
+false_positives:
+  - Kegagalan sinkronisasi saat prosedur rotasi kunci AEAD belum selesai (split-brain).
+response_playbook: security/playbooks/pb-02-aead-key-leak.md

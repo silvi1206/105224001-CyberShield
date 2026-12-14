@@ -1,0 +1,19 @@
+id: RULE-01
+title: Deteksi Brute-Force & Credential Stuffing Login CyberShield
+status: active
+severity: HIGH
+mitre_attack:
+  tactic: Credential Access (TA0006)
+  technique: Brute Force (T1110)
+logsource:
+  product: cybershield
+  service: cybershield-app
+detection:
+  event_type: auth.login.failed
+  group_by: source_ip
+  threshold: 5
+  window_seconds: 60
+false_positives:
+  - Pengguna dari belakang NAT kantor/kampus bersama yang salah ketik sandi berdekatan.
+  - Uji beban / skrip QA yang tidak masuk daftar pengecualian.
+response_playbook: security/playbooks/pb-01-credential-compromise.md

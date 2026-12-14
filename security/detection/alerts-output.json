@@ -1,0 +1,100 @@
+[
+  {
+    "alert_id": "ALR-001",
+    "rule_id": "RULE-01",
+    "rule_title": "Deteksi Brute-Force & Credential Stuffing Login CyberShield",
+    "severity": "HIGH",
+    "group_key": "203.0.113.45",
+    "matched_events": 7,
+    "window_count": 5,
+    "first_seen_utc": "2026-12-14T15:00:00.000Z",
+    "last_seen_utc": "2026-12-14T15:00:12.000Z",
+    "unique_targets": [
+      "admin@cybershield.local"
+    ],
+    "sample_scenario_tag": "TP-bruteforce-admin"
+  },
+  {
+    "alert_id": "ALR-002",
+    "rule_id": "RULE-01",
+    "rule_title": "Deteksi Brute-Force & Credential Stuffing Login CyberShield",
+    "severity": "HIGH",
+    "group_key": "192.0.2.10",
+    "matched_events": 5,
+    "window_count": 5,
+    "first_seen_utc": "2026-12-14T15:01:40.000Z",
+    "last_seen_utc": "2026-12-14T15:02:25.000Z",
+    "unique_targets": [
+      "ani@kampus.ac.id",
+      "budi@kampus.ac.id",
+      "citra@kampus.ac.id",
+      "deni@kampus.ac.id",
+      "eka@kampus.ac.id"
+    ],
+    "sample_scenario_tag": "FP-shared-nat-typos"
+  },
+  {
+    "alert_id": "ALR-003",
+    "rule_id": "RULE-02",
+    "rule_title": "Deteksi Probing IDOR & Akses Tidak Berwenang Berulang (403 Forbidden)",
+    "severity": "HIGH",
+    "group_key": "usr-attacker-01",
+    "matched_events": 4,
+    "window_count": 3,
+    "first_seen_utc": "2026-12-14T15:05:00.000Z",
+    "last_seen_utc": "2026-12-14T15:05:24.000Z",
+    "unique_targets": [
+      "/api/analysis/0759d5f6-224a-4767-b7ac-c334417fbf3c",
+      "/api/analysis/94984da5-e15c-47c2-80df-ec6c22c434e1",
+      "/api/analysis/67946a79-17aa-4830-8b8b-8f7040e2f9b8"
+    ],
+    "sample_scenario_tag": "TP-idor-probing"
+  },
+  {
+    "alert_id": "ALR-004",
+    "rule_id": "RULE-02",
+    "rule_title": "Deteksi Probing IDOR & Akses Tidak Berwenang Berulang (403 Forbidden)",
+    "severity": "HIGH",
+    "group_key": "usr-qa-bot",
+    "matched_events": 3,
+    "window_count": 3,
+    "first_seen_utc": "2026-12-14T15:06:40.000Z",
+    "last_seen_utc": "2026-12-14T15:06:50.000Z",
+    "unique_targets": [
+      "/api/analysis/qa-check-1",
+      "/api/analysis/qa-check-2",
+      "/api/analysis/qa-check-3"
+    ],
+    "sample_scenario_tag": "FP-qa-automation"
+  },
+  {
+    "alert_id": "ALR-005",
+    "rule_id": "RULE-03",
+    "rule_title": "Deteksi Kegagalan Integritas Kriptografi AEAD AES-256-GCM (Potensi Tampering DB)",
+    "severity": "CRITICAL",
+    "group_key": "analysis:6a1dae0c-be3d-46a9-bd0b-ca706d804ea5:encryptedNotes",
+    "matched_events": 1,
+    "window_count": 1,
+    "first_seen_utc": "2026-12-14T15:08:20.000Z",
+    "last_seen_utc": "2026-12-14T15:08:20.000Z",
+    "unique_targets": [
+      "analysis:6a1dae0c-be3d-46a9-bd0b-ca706d804ea5:encryptedNotes"
+    ],
+    "sample_scenario_tag": "TP-aead-tampering"
+  },
+  {
+    "alert_id": "ALR-006",
+    "rule_id": "RULE-04",
+    "rule_title": "Deteksi Percobaan Serangan Cross-Origin CSRF Berulang",
+    "severity": "MEDIUM",
+    "group_key": "203.0.113.99",
+    "matched_events": 3,
+    "window_count": 2,
+    "first_seen_utc": "2026-12-14T15:10:00.000Z",
+    "last_seen_utc": "2026-12-14T15:10:15.000Z",
+    "unique_targets": [
+      "/api/analysis"
+    ],
+    "sample_scenario_tag": "TP-csrf-cross-origin"
+  }
+]
