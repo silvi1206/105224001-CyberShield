@@ -1,6 +1,10 @@
 import Link from "next/link";
+import { cacheLife } from "next/cache";
 
-export default function Footer() {
+export default async function Footer() {
+  "use cache";
+  cacheLife("days");
+
   return (
     <footer className="mt-auto w-full bg-white/80 backdrop-blur-xs border-t border-pink-100 py-6 sm:py-8">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">

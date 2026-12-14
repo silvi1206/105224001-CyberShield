@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Navbar from "@/components/Navbar";
@@ -38,7 +39,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full bg-pink-100/40 blur-3xl" />
           <div className="absolute top-1/3 -left-40 w-96 h-96 rounded-full bg-rose-100/30 blur-3xl" />
         </div>
-        <Navbar />
+        <Suspense
+          fallback={
+            <header className="sticky top-0 z-40 w-full h-16 bg-white/90 border-b border-[#F1DDE3]" />
+          }
+        >
+          <Navbar />
+        </Suspense>
         <main className="flex-1">{children}</main>
         <Footer />
       </body>
