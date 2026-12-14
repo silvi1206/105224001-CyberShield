@@ -1,0 +1,38 @@
+================================================================================
+CYBERSHIELD — PORT EXPOSURE & FIREWALL BASELINE (BEFORE HARDENING / SEGMENTATION)
+File: security/scan-before.txt
+================================================================================
+Environment Reference : cybershield-server (Ubuntu 24.04.5 LTS) + Pre-Segmentation Compose
+Baseline Sources      :
+  - security/evidence/docker-hardening/app-ports.txt (sebelum reverse proxy TLS)
+  - security/evidence/docker-hardening/compose-status.txt
+  - security/evidence/docker-hardening/db-ports.txt
+  - security/evidence/vm-hardening/04-ufw-fail2ban.png
+
+--------------------------------------------------------------------------------
+1. PORT EXPOSURE BEFORE NETWORK SEGMENTATION & HTTPS REVERSE PROXY
+--------------------------------------------------------------------------------
+PORT      STATE      SERVICE        EXPOSURE / RISK FINDING
+22/tcp    open       ssh            Diizinkan UFW (key-only + fail2ban)
+80/tcp    closed     http           Belum ada reverse proxy HTTP->HTTPS redirect
+443/tcp   closed     https          Belum ada terminasi TLS 1.2/1.3 & HSTS
+3000/tcp  open       nextjs-http    TEREKSPOS langsung ke 0.0.0.0:3000 & [::]:3000
+                                    (HTTP plaintext tanpa TLS, bypass reverse proxy)
+5432/tcp  filtered   postgresql     Tidak dipublikasikan ke host (no ports mapping),
+                                    namun jaringan Compose masih internal: false
+
+--------------------------------------------------------------------------------
+2. ACTUAL PRE-SEGMENTATION DOCKER PORT EVIDENCE (app-ports.txt)
+--------------------------------------------------------------------------------
+3000/tcp -> 0.0.0.0:3000
+3000/tcp -> [::]:3000
+
+--------------------------------------------------------------------------------
+3. IDENTIFIED GAPS TO REMEDIATE (CHECKPOINT 1)
+--------------------------------------------------------------------------------
+[GAP-01] Port 3000 (Next.js HTTP plaintext) langsung diekspos ke 0.0.0.0:3000.
+[GAP-02] Belum ada terminasi TLS 1.2/1.3 dan header Strict-Transport-Security (HSTS).
+[GAP-03] Jaringan Compose tunggal (cybershield-net) memiliki internal: false.
+[GAP-04] Aturan UFW VM belum membuka 80/443 untuk reverse proxy dan belum menutup
+         secara eksplisit port 3000/5432.
+================================================================================

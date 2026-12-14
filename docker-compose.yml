@@ -1,5 +1,5 @@
 # Hardened Docker Compose Configuration for CyberShield
-# Enforces Least Privilege, Container Isolation, Non-Root Users & Network Segmentation
+# Enforces Least Privilege, Network Segmentation (app & db internal-only), TLS Proxy & Centralized Logging
 #
 # PANDUAN PENTING KREDENSIAL DATABASE:
 # 1. DATABASE_URL wajib mengarah ke host internal database: 'db:5432'
@@ -8,8 +8,56 @@
 #    wajib di-percent-encode (URL encoded) sebelum dijalankan.
 # 3. Kredensial (user, password, dbname) pada DATABASE_URL HARUS COCOK dengan kredensial
 #    yang didefinisikan pada service 'db' (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB).
+#
+# SEGMENTASI JARINGAN (Checkpoint 1 Tugas 3):
+# - Hanya service 'proxy' (Nginx TLS 1.2/1.3 + HSTS) yang terhubung ke 'frontend-net' dan membuka port 80/443.
+# - Service 'app', 'migrator', dan 'db' HANYA berada pada jaringan 'internal-net' (internal: true)
+#   tanpa port mapping ke host.
+
+x-default-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "5"
+    tag: "{{.Name}}"
 
 services:
+  # ----------------------------------------------------------------------------
+  # Service: Nginx Reverse Proxy & TLS Terminator (Satu-satunya entry point publik)
+  # ----------------------------------------------------------------------------
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: cybershield-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/cybershield.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - frontend-net
+      - internal-net
+    security_opt:
+      - "no-new-privileges:true"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m
+      - /var/run:rw,noexec,nosuid,size=16m
+      - /tmp:rw,noexec,nosuid,size=16m
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.10"
+          memory: 32M
+
   # ----------------------------------------------------------------------------
   # Service: Database Migrator (Runs one-off migrations before app starts)
   # ----------------------------------------------------------------------------
@@ -26,7 +74,7 @@ services:
       db:
         condition: service_healthy
     networks:
-      - cybershield-net
+      - internal-net
     cap_drop:
       - ALL
     security_opt:
@@ -34,6 +82,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1001,gid=1001
+    logging: *default-logging
     deploy:
       resources:
         limits:
@@ -44,7 +93,7 @@ services:
           memory: 64M
 
   # ----------------------------------------------------------------------------
-  # Service: Application Web Server (Next.js Hardened Production Runner)
+  # Service: Application Web Server (Internal-Only, diakses hanya lewat proxy)
   # ----------------------------------------------------------------------------
   app:
     build:
@@ -53,11 +102,14 @@ services:
       target: runner
     container_name: cybershield-app
     restart: unless-stopped
-    ports:
-      - "3000:3000"
+    # Segmentasi Jaringan: Port 3000 TIDAK dipublikasikan ke host.
+    # Hanya dapat diakses dari container 'proxy' via jaringan internal 'internal-net'.
+    expose:
+      - "3000"
     environment:
       NODE_ENV: production
       PORT: 3000
+      TZ: UTC
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be provided}
       AEAD_ENCRYPTION_KEY_HEX: ${AEAD_ENCRYPTION_KEY_HEX:?AEAD_ENCRYPTION_KEY_HEX must be provided}
       APP_ORIGIN: ${APP_ORIGIN:?APP_ORIGIN must be provided}
@@ -68,7 +120,7 @@ services:
       migrator:
         condition: service_completed_successfully
     networks:
-      - cybershield-net
+      - internal-net
     # Hardening: Drop all Linux capabilities
     cap_drop:
       - ALL
@@ -81,6 +133,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m,uid=1001,gid=1001
       - /app/.next/cache:rw,noexec,nosuid,size=256m,uid=1001,gid=1001
+    logging: *default-logging
     # Resource limiting
     deploy:
       resources:
@@ -92,22 +145,23 @@ services:
           memory: 256M
 
   # ----------------------------------------------------------------------------
-  # Service: PostgreSQL Database
+  # Service: PostgreSQL Database (Internal-Only, tanpa port host)
   # ----------------------------------------------------------------------------
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: cybershield-db
     restart: unless-stopped
-    # Keamanan Jaringan: Port 5432 sengaja TIDAK dipublikasikan ke host (no ports mapping)
-    # Database hanya dapat dijangkau oleh internal Docker network.
+    # Keamanan Jaringan: Port 5432 sengaja TIDAK dipublikasikan ke host (no ports mapping).
+    # Database hanya dapat dijangkau oleh 'app' dan 'migrator' via internal-net (internal: true).
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-cybershield}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}
       POSTGRES_DB: ${POSTGRES_DB:-cybershield}
+      TZ: UTC
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
-      - cybershield-net
+      - internal-net
     # Hardening: Drop high-risk capabilities without breaking official entrypoint (chown/setuid/setgid)
     cap_drop:
       - NET_RAW
@@ -122,6 +176,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    logging: *default-logging
     deploy:
       resources:
         limits:
@@ -132,9 +187,15 @@ services:
           memory: 128M
 
 networks:
-  cybershield-net:
+  # Jaringan publik terbatas hanya untuk Reverse Proxy (TLS Terminator)
+  frontend-net:
     driver: bridge
-    internal: false # bridge untuk akses HTTP app ke internet/klien luar
+    internal: false
+
+  # Jaringan internal terisolasi (tanpa akses keluar/masuk publik) untuk app, migrator, dan db
+  internal-net:
+    driver: bridge
+    internal: true
 
 volumes:
   pgdata:
