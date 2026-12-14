@@ -1,0 +1,23 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 169,
+  "EndLine": 169,
+  "StartColumn": 2,
+  "EndColumn": 86,
+  "Match": "APP_CRYPTO_KEY_HEX=\"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": "README.md",
+  "SymlinkFile": "",
+  "Commit": "8fa53bb2c1f24ea947b5dda92ab41dbe939c78e5",
+  "Link": "https://github.com/silvi1206/105224001-CyberShield/blob/8fa53bb2c1f24ea947b5dda92ab41dbe939c78e5/README.md?plain=1#L169",
+  "Entropy": 4,
+  "Author": "silvi1206",
+  "Email": "silvianamaristha@gmail.com",
+  "Date": "2026-11-08T14:10:16Z",
+  "Message": "feat: complete milestone 2 security and web implementation",
+  "Tags": [],
+  "Fingerprint": "8fa53bb2c1f24ea947b5dda92ab41dbe939c78e5:README.md:generic-api-key:169"
+ }
+]
