@@ -1,0 +1,839 @@
+openapi: 3.1.0
+info:
+  title: CyberShield Analyses API
+  version: 1.0.0
+  summary: REST API v1 untuk manajemen hasil analisis keamanan URL dan indikatornya pada aplikasi CyberShield.
+  description: |
+    Spesifikasi OpenAPI 3.1.0 untuk enam operasi REST API di bawah `/api/v1` pada proyek CyberShield (Praktikum PAW Modul 8).
+    Seluruh respons error menggunakan format Problem Details RFC 9457 (`application/problem+json`).
+    Metode `PUT` sengaja tidak diimplementasikan.
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: /api/v1
+    description: Server lokal CyberShield API v1 (relatif terhadap host aplikasi, mis. http://localhost:3000/api/v1)
+
+security: []
+
+tags:
+  - name: Analyses
+    description: Operasi koleksi dan detail untuk resource utama Analysis (hasil pemindaian keamanan URL).
+  - name: Indicators
+    description: Operasi pembacaan resource relasi AnalysisIndicator yang terkait dengan suatu Analysis.
+  - name: Cuaca
+    description: Proxy sisi server untuk mengambil informasi cuaca terkini dari layanan eksternal.
+
+paths:
+  /analyses:
+    get:
+      tags:
+        - Analyses
+      summary: Ambil daftar analisis URL dengan filter dan paginasi
+      description: |
+        Mengembalikan koleksi record `Analysis` beserta relasi `indicators` dan metadata paginasi (`meta`)
+        yang dihitung secara konsisten melalui transaksi Prisma. Mendukung parameter paginasi `halaman`/`batas`
+        maupun `page`/`limit` (maksimum 50).
+      operationId: listAnalyses
+      parameters:
+        - $ref: "#/components/parameters/HalamanQueryParam"
+        - $ref: "#/components/parameters/BatasQueryParam"
+        - $ref: "#/components/parameters/PageQueryParam"
+        - $ref: "#/components/parameters/LimitQueryParam"
+        - $ref: "#/components/parameters/IsSafeQueryParam"
+        - $ref: "#/components/parameters/MinRiskScoreQueryParam"
+        - $ref: "#/components/parameters/MaxRiskScoreQueryParam"
+        - $ref: "#/components/parameters/SearchQueryParam"
+        - $ref: "#/components/parameters/SortByQueryParam"
+        - $ref: "#/components/parameters/SortOrderQueryParam"
+      responses:
+        "200":
+          description: Daftar analisis berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisCollectionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+    post:
+      tags:
+        - Analyses
+      summary: Buat data analisis URL baru
+      description: |
+        Membuat record `Analysis` baru beserta daftar `indicators` opsional.
+        Field `encryptedNotes` dienkripsi menggunakan AEAD AES-256-GCM sebelum disimpan ke PostgreSQL.
+      operationId: createAnalysis
+      requestBody:
+        required: true
+        description: Payload JSON untuk membuat data analisis URL baru.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnalysisRequest"
+      responses:
+        "201":
+          description: Data analisis berhasil dibuat.
+          headers:
+            Location:
+              description: URI relatif menuju resource analisis yang baru dibuat.
+              required: true
+              schema:
+                type: string
+                example: /api/v1/analyses/550e8400-e29b-41d4-a716-446655440000
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "409":
+          $ref: "#/components/responses/ConflictProblem"
+        "422":
+          $ref: "#/components/responses/ValidationProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+  /analyses/{id}:
+    parameters:
+      - $ref: "#/components/parameters/AnalysisIdPathParam"
+
+    get:
+      tags:
+        - Analyses
+      summary: Ambil detail satu analisis URL berdasarkan ID
+      description: |
+        Mengembalikan detail satu record `Analysis` beserta seluruh `indicators` terkait.
+        Memvalidasi format UUID pada path `id` (`400`) dan keberadaan record (`404`).
+      operationId: getAnalysisById
+      responses:
+        "200":
+          description: Detail analisis berhasil ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+    patch:
+      tags:
+        - Analyses
+      summary: Perbarui sebagian field analisis URL
+      description: |
+        Memperbarui secara parsial satu atau lebih field pada `Analysis`.
+        Menolak body kosong (`{}`) dan field tak dikenal (`422`).
+        Error Prisma `P2025` dipetakan menjadi `404 Not Found`.
+      operationId: patchAnalysis
+      requestBody:
+        required: true
+        description: Payload JSON parsial dengan minimal satu field valid yang diperbarui.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchAnalysisRequest"
+      responses:
+        "200":
+          description: Data analisis berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "409":
+          $ref: "#/components/responses/ConflictProblem"
+        "422":
+          $ref: "#/components/responses/ValidationProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+    delete:
+      tags:
+        - Analyses
+      summary: Hapus data analisis URL jika tidak memiliki relasi indikator
+      description: |
+        Memeriksa keberadaan `Analysis` (`404`) dan jumlah `AnalysisIndicator` yang berelasi (`count relasi + delete`).
+        Jika masih memiliki indikator berelasi (`> 0`) atau terjadi konflik FK (`P2003`), penghapusan ditolak dengan `409 Conflict`.
+        Jika tidak memiliki relasi (`0`), record dihapus dan mengembalikan `204 No Content` tanpa body.
+      operationId: deleteAnalysis
+      responses:
+        "204":
+          description: Data analisis berhasil dihapus (tanpa body respons).
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "409":
+          $ref: "#/components/responses/ConflictProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+  /analyses/{id}/indicators:
+    parameters:
+      - $ref: "#/components/parameters/AnalysisIdPathParam"
+
+    get:
+      tags:
+        - Indicators
+      summary: Ambil daftar indikator keamanan yang berelasi dengan suatu analisis
+      description: |
+        Mengembalikan daftar `AnalysisIndicator` milik `Analysis` dengan UUID `id`,
+        dilengkapi filter opsional (`type`, `isAlert`) dan paginasi (`halaman`/`batas` atau `page`/`limit`)
+        melalui transaksi Prisma. Memvalidasi keberadaan `Analysis` induk (`404`).
+      operationId: listAnalysisIndicators
+      parameters:
+        - $ref: "#/components/parameters/HalamanQueryParam"
+        - $ref: "#/components/parameters/BatasIndicatorsQueryParam"
+        - $ref: "#/components/parameters/PageQueryParam"
+        - $ref: "#/components/parameters/IndicatorsLimitQueryParam"
+        - $ref: "#/components/parameters/IndicatorTypeQueryParam"
+        - $ref: "#/components/parameters/IsAlertQueryParam"
+      responses:
+        "200":
+          description: Daftar indikator terkait berhasil diambil.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndicatorCollectionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequestProblem"
+        "404":
+          $ref: "#/components/responses/NotFoundProblem"
+        "500":
+          $ref: "#/components/responses/InternalServerProblem"
+
+  /cuaca:
+    get:
+      tags:
+        - Cuaca
+      summary: Ambil informasi cuaca terkini dari layanan eksternal
+      description: |
+        Mengambil suhu dan waktu pengamatan cuaca terkini melalui wrapper sisi server `ambilCuaca`
+        dengan batas waktu 3 detik dan header `Cache-Control: no-store`. Jika layanan eksternal
+        tidak dapat dijangkau atau format respons berubah, endpoint mengembalikan `503 Service Unavailable`
+        berformat Problem Details RFC 9457.
+      operationId: ambilCuaca
+      responses:
+        "200":
+          description: Data cuaca terkini berhasil diambil.
+          headers:
+            Cache-Control:
+              description: Mencegah penyimpanan cache pada respons cuaca real-time.
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cuaca"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailableProblem"
+
+components:
+  parameters:
+    AnalysisIdPathParam:
+      name: id
+      in: path
+      required: true
+      description: UUID v4 dari record Analysis.
+      schema:
+        type: string
+        format: uuid
+        example: 550e8400-e29b-41d4-a716-446655440000
+
+    HalamanQueryParam:
+      name: halaman
+      in: query
+      required: false
+      description: Nomor halaman (alias bahasa Indonesia untuk `page`, bilangan bulat minimal 1).
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    BatasQueryParam:
+      name: batas
+      in: query
+      required: false
+      description: Jumlah maksimum item per halaman (alias bahasa Indonesia untuk `limit`, 1 hingga 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 10
+
+    BatasIndicatorsQueryParam:
+      name: batas
+      in: query
+      required: false
+      description: Jumlah maksimum indikator per halaman (alias bahasa Indonesia untuk `limit`, 1 hingga 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+
+    PageQueryParam:
+      name: page
+      in: query
+      required: false
+      description: Nomor halaman (bilangan bulat minimal 1).
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    LimitQueryParam:
+      name: limit
+      in: query
+      required: false
+      description: Jumlah maksimum item per halaman (1 hingga 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 10
+
+    IndicatorsLimitQueryParam:
+      name: limit
+      in: query
+      required: false
+      description: Jumlah maksimum indikator per halaman (1 hingga 50).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+
+    IsSafeQueryParam:
+      name: isSafe
+      in: query
+      required: false
+      description: Filter berdasarkan status keamanan URL (`"true"` atau `"false"`).
+      schema:
+        type: string
+        enum:
+          - "true"
+          - "false"
+
+    MinRiskScoreQueryParam:
+      name: minRiskScore
+      in: query
+      required: false
+      description: Batas bawah skor risiko (0 hingga 100, tidak boleh melebihi `maxRiskScore`).
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100
+
+    MaxRiskScoreQueryParam:
+      name: maxRiskScore
+      in: query
+      required: false
+      description: Batas atas skor risiko (0 hingga 100).
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100
+
+    SearchQueryParam:
+      name: q
+      in: query
+      required: false
+      description: Kata kunci pencarian substring (case-insensitive) pada `url` atau `recommendation`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+
+    SortByQueryParam:
+      name: sortBy
+      in: query
+      required: false
+      description: Field pengurutan hasil.
+      schema:
+        type: string
+        enum:
+          - createdAt
+          - riskScore
+          - url
+        default: createdAt
+
+    SortOrderQueryParam:
+      name: sortOrder
+      in: query
+      required: false
+      description: Arah pengurutan hasil.
+      schema:
+        type: string
+        enum:
+          - asc
+          - desc
+        default: desc
+
+    IndicatorTypeQueryParam:
+      name: type
+      in: query
+      required: false
+      description: Filter tipe indikator secara case-insensitive (mis. `PROTOCOL`, `DOMAIN`, `KEYWORD`, `EXTENSION`).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 50
+
+    IsAlertQueryParam:
+      name: isAlert
+      in: query
+      required: false
+      description: Filter indikator yang memicu peringatan (`"true"` atau `"false"`).
+      schema:
+        type: string
+        enum:
+          - "true"
+          - "false"
+
+  schemas:
+    AnalysisIndicator:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - analysisId
+        - type
+        - status
+        - isAlert
+        - detail
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+        analysisId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        type:
+          type: string
+          maxLength: 50
+          example: PROTOCOL
+        status:
+          type: string
+          maxLength: 100
+          example: HTTP
+        isAlert:
+          type: boolean
+          example: true
+        detail:
+          type: string
+          maxLength: 500
+          example: HTTP Tidak Terenkripsi (Komunikasi teks terbuka rawan intersepsi)
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T08:00:00.000Z"
+
+    Analysis:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - url
+        - riskScore
+        - isSafe
+        - recommendation
+        - sha256
+        - hmac
+        - createdAt
+        - encryptedNotes
+        - userId
+        - indicators
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        url:
+          type: string
+          format: uri
+          example: http://bca-klaim-hadiah-gebyar.xyz/login.php
+        riskScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 95
+        isSafe:
+          type: boolean
+          example: false
+        recommendation:
+          type: string
+          example: JANGAN KLIK! Tautan ini memiliki ciri khas domain tiruan (phishing).
+        sha256:
+          type: string
+          example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        hmac:
+          type: string
+          example: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-11-27T08:00:00.000Z"
+        encryptedNotes:
+          type:
+            - string
+            - "null"
+          description: Catatan analis hasil dekripsi server (bernilai `null` jika tidak ada).
+          example: Terdeteksi pola spoofing merek bank dengan TLD berbiaya murah (.xyz).
+        userId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+        indicators:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisIndicator"
+
+    CreateIndicatorItemRequest:
+      type: object
+      required:
+        - type
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: PROTOCOL
+        status:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: HTTP
+        isAlert:
+          type: boolean
+          default: false
+          example: true
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: Tautan tidak menggunakan HTTPS.
+
+    CreateAnalysisRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - url
+        - riskScore
+        - isSafe
+        - recommendation
+        - sha256
+        - hmac
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          description: URL target yang diawali `http://` atau `https://`.
+          example: http://promo-hadiah-kilat.xyz/verifikasi.php
+        riskScore:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Skor risiko 0 hingga 100 (dibulatkan ke bilangan bulat saat disimpan).
+          example: 85
+        isSafe:
+          type: boolean
+          example: false
+        recommendation:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: Hindari membuka tautan ini karena terindikasi phishing.
+        sha256:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        hmac:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+        encryptedNotes:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+          example: Catatan pengujian API v1 lokal.
+        indicators:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreateIndicatorItemRequest"
+
+    PatchAnalysisRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Minimal satu field harus disertakan. Field tak dikenal akan ditolak dengan status 422.
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          example: https://klikbca.com/login
+        riskScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 70
+        isSafe:
+          type: boolean
+          example: false
+        recommendation:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: Perlu verifikasi manual lanjutan.
+        sha256:
+          type: string
+          minLength: 1
+        hmac:
+          type: string
+          minLength: 1
+        encryptedNotes:
+          type:
+            - string
+            - "null"
+          maxLength: 2000
+          example: Catatan diperbarui oleh admin.
+
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+        - hasNextPage
+        - hasPrevPage
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          example: 10
+        total:
+          type: integer
+          minimum: 0
+          example: 5
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 1
+        hasNextPage:
+          type: boolean
+          example: false
+        hasPrevPage:
+          type: boolean
+          example: false
+
+    IndicatorsPaginationMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - analysisId
+        - page
+        - limit
+        - total
+        - totalPages
+        - hasNextPage
+        - hasPrevPage
+      properties:
+        analysisId:
+          type: string
+          format: uuid
+          example: 550e8400-e29b-41d4-a716-446655440000
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 4
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 1
+        hasNextPage:
+          type: boolean
+          example: false
+        hasPrevPage:
+          type: boolean
+          example: false
+
+    AnalysisCollectionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Analysis"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+
+    AnalysisDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/Analysis"
+
+    IndicatorCollectionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisIndicator"
+        meta:
+          $ref: "#/components/schemas/IndicatorsPaginationMeta"
+
+    ProblemFieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          example: riskScore
+        message:
+          type: string
+          example: riskScore maksimal 100
+        code:
+          type: string
+          example: too_big
+
+    ProblemDetails:
+      type: object
+      description: Format error standar sesuai RFC 9457 (Problem Details for HTTP APIs).
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://cybershield.local/problems/validation-error
+        title:
+          type: string
+          example: Unprocessable Content
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: Validasi isi permintaan gagal. Periksa kembali field yang dikirim.
+        instance:
+          type: string
+          example: /api/v1/analyses
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProblemFieldError"
+
+    Cuaca:
+      type: object
+      additionalProperties: false
+      required:
+        - suhuC
+        - waktu
+      properties:
+        suhuC:
+          type: number
+          description: Suhu udara terkini dalam derajat Celsius.
+          example: 31.2
+        waktu:
+          type: string
+          description: Stempel waktu pengamatan cuaca (zona waktu Asia/Jakarta).
+          example: "2026-10-16T15:30"
+
+  responses:
+    BadRequestProblem:
+      description: Permintaan tidak valid (JSON rusak, ID bukan UUID, atau parameter query invalid).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    NotFoundProblem:
+      description: Resource yang diminta tidak ditemukan.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    ConflictProblem:
+      description: Terjadi konflik data atau resource masih memiliki relasi indikator (`count > 0` / `P2003`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    ValidationProblem:
+      description: Validasi isi request body gagal oleh Zod.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    InternalServerProblem:
+      description: Kesalahan internal pada server.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+    ServiceUnavailableProblem:
+      description: Layanan eksternal belum dapat dihubungi atau sedang tidak tersedia.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
