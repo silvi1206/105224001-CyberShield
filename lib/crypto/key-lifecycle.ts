@@ -160,6 +160,51 @@ export class KeyLifecycleManager {
     return this.toPublicRecord(entry);
   }
 
+  /**
+   * Penanganan darurat kompromi kunci (Key Compromise Handling):
+   * 1. Mencabut kunci terkompromi secara instan (revokedAt + revocationReason).
+   * 2. Memusnahkan material kunci privat dengan zeroisasi memori (Buffer.fill(0) -> destroyed).
+   * 3. Membangkitkan dan mengaktifkan pasangan kunci Ed25519 pengganti baru secara langsung.
+   */
+  handleKeyCompromise(
+    compromisedKeyId: string,
+    reason = "Emergency compromise response: suspected private key exposure"
+  ): {
+    compromisedKey: ManagedEd25519KeyRecord;
+    replacementKey: ManagedEd25519KeyRecord;
+    handledAt: string;
+  } {
+    const entry = this.entries.get(compromisedKeyId);
+    if (!entry) {
+      throw new Error(`Kunci dengan keyId "${compromisedKeyId}" tidak ditemukan.`);
+    }
+
+    const handledAt = new Date().toISOString();
+    entry.revokedAt = entry.revokedAt ?? handledAt;
+    entry.revocationReason = reason;
+
+    if (entry.privateKeyBytes) {
+      entry.privateKeyBytes.fill(0);
+      entry.privateKeyBytes = null;
+    }
+
+    entry.state = "destroyed";
+    entry.destroyedAt = handledAt;
+
+    if (this.activeKeyId === compromisedKeyId) {
+      this.activeKeyId = null;
+    }
+
+    const compromisedKey = this.toPublicRecord(entry);
+    const { newKey: replacementKey } = this.rotateKey();
+
+    return {
+      compromisedKey,
+      replacementKey,
+      handledAt,
+    };
+  }
+
   getActiveSigningKey(): { keyId: string; privateKeyPem: string; publicKeyPem: string } {
     if (!this.activeKeyId) {
       throw new Error("Tidak ada kunci penandatanganan Ed25519 yang berstatus active.");

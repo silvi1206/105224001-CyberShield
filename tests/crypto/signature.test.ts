@@ -232,4 +232,86 @@ describe("Kriptografi Kunci Publik Ed25519 — CyberShield Tugas 3", () => {
     const destroyed = manager.destroyPrivateKey(initial.keyId);
     expect(destroyed.state).toBe("destroyed");
   });
+
+  it("SIG-09: Penanganan kompromi kunci darurat (handleKeyCompromise) mencabut + memusnahkan kunci lama dan langsung mengaktifkan kunci pengganti", () => {
+    const manager = new KeyLifecycleManager();
+    const leaked = generateEd25519KeyPair();
+    manager.registerKeyPair(leaked.publicKeyPem, leaked.privateKeyPem, true);
+
+    const oldSig = signAnalysisReport(SAMPLE_REPORT, { manager });
+    expect(oldSig.keyId).toBe(leaked.keyId);
+    expect(
+      verifyAnalysisReport(SAMPLE_REPORT, oldSig.signature, {
+        keyId: oldSig.keyId,
+        manager,
+      }).valid
+    ).toBe(true);
+
+    // Eksekusi respons kompromi kunci
+    const response = manager.handleKeyCompromise(
+      leaked.keyId,
+      "Suspected private key exposure on host"
+    );
+    expect(response.compromisedKey.keyId).toBe(leaked.keyId);
+    expect(response.compromisedKey.state).toBe("destroyed");
+    expect(response.compromisedKey.revokedAt).toBeTruthy();
+    expect(response.compromisedKey.destroyedAt).toBeTruthy();
+    expect(response.replacementKey.state).toBe("active");
+    expect(response.replacementKey.keyId).not.toBe(leaked.keyId);
+
+    // Tanda tangan dari kunci terkompromi langsung ditolak secara fail-closed
+    const verifyOld = verifyAnalysisReport(SAMPLE_REPORT, oldSig.signature, {
+      keyId: oldSig.keyId,
+      manager,
+    });
+    expect(verifyOld.valid).toBe(false);
+    expect(verifyOld.reason).toContain("destroyed");
+
+    // Penandatanganan baru memakai kunci pengganti yang sah dan dapat diverifikasi
+    const newSig = signAnalysisReport(SAMPLE_REPORT, { manager });
+    expect(newSig.keyId).toBe(response.replacementKey.keyId);
+    const verifyNew = verifyAnalysisReport(SAMPLE_REPORT, newSig.signature, {
+      keyId: newSig.keyId,
+      manager,
+    });
+    expect(verifyNew.valid).toBe(true);
+  });
+
+  it("SIG-10: Bukti manfaat sebelum vs sesudah — pihak eksternal hanya dengan publicKeyPem dapat memverifikasi laporan asli, menolak laporan palsu, dan tidak dapat memalsukan tanda tangan", () => {
+    // Sesudah (v0.3): Server memegang privateKeyPem, auditor/pengguna eksternal hanya diberi publicKeyPem
+    const serverKeys = generateEd25519KeyPair();
+    const signedByServer = signAnalysisReport(SAMPLE_REPORT, {
+      privateKeyPem: serverKeys.privateKeyPem,
+      publicKeyPem: serverKeys.publicKeyPem,
+    });
+
+    // 1. Pihak eksternal memverifikasi laporan resmi cukup dengan kunci publik (tanpa secret server)
+    const auditorCheckValid = verifyAnalysisReport(
+      SAMPLE_REPORT,
+      signedByServer.signature,
+      { publicKeyPem: serverKeys.publicKeyPem }
+    );
+    expect(auditorCheckValid.valid).toBe(true);
+
+    // 2. Pihak eksternal langsung mendeteksi bila penyerang mengubah hasil berbahaya menjadi aman
+    const forgedReport: SignableAnalysisReport = {
+      ...SAMPLE_REPORT,
+      riskScore: 0,
+      isSafe: true,
+      recommendation: "Tautan ini aman (dipalsukan).",
+    };
+    const auditorCheckTampered = verifyAnalysisReport(
+      forgedReport,
+      signedByServer.signature,
+      { publicKeyPem: serverKeys.publicKeyPem }
+    );
+    expect(auditorCheckTampered.valid).toBe(false);
+
+    // 3. Pihak eksternal TIDAK dapat menandatangani laporan palsu memakai kunci publik server
+    expect(() =>
+      signAnalysisReport(forgedReport, {
+        privateKeyPem: serverKeys.publicKeyPem,
+      })
+    ).toThrow();
+  });
 });

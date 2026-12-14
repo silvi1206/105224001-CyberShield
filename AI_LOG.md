@@ -103,21 +103,42 @@ Pada Milestone 2, cakupan diperluas mencakup pemenuhan target tiga mata kuliah s
 
 ---
 
-## 4. Hasil Verifikasi Akhir
+## 4. Kontribusi AI pada Milestone 3 / Tugas 3 (`v0.3` & `sec-0.3`)
 
-Seluruh saran dan kode yang dihasilkan AI telah diverifikasi secara ketat melalui eksekusi tool otomatis lokal:
+Pada Milestone 3, AI digunakan sebagai asisten pengembangan, perancangan dokumentasi teknis, dan verifikasi otomatis untuk ketiga mata kuliah terpadu:
 
-| Perintah Verifikasi | Status | Keterangan |
-|---|---|---|
-| `npx prisma migrate status` | **PASS** | 4 migrasi terdaftar, database up to date |
-| `npx tsc --noEmit` | **PASS** | 0 error kompilasi TypeScript |
-| `npm run lint` | **PASS** | 0 error, 0 warning ESLint |
-| `npm test` | **PASS** | 8 test files, 101 tests lulus 100% |
-| `npm run build` | **PASS** | 25 rute teroptimasi tanpa kendala |
-| Manual Tasks (Lynis, Trivy) | **NOT TESTED - MANUAL** | Diberi penanda jelas untuk verifikasi lingkungan produksi |
+### A. Pengembangan Aplikasi Web (`v0.3`)
+- **REST API v1 & OpenAPI 3.1**: Merancang dan mengimplementasikan 5 endpoint CRUD `/api/v1/analyses` & `/api/v1/analyses/[id]` plus `/api/v1/cuaca` dengan respons galat terstandar **RFC 9457 Problem Details** (`lib/api/problem.ts`), spesifikasi [`docs/api/openapi.yaml`](docs/api/openapi.yaml), dan dokumentasi statis Redocly [`docs/api/index.html`](docs/api/index.html).
+- **Layanan Eksternal & Cache Components**: Integrasi Open-Meteo (`lib/eksternal/cuaca.ts`) dengan `server-only`, timeout 3 detik (`AbortSignal.timeout`), validasi Zod, fallback aman, `<Suspense>` (`components/KartuCuaca.tsx`), `loading.tsx`, `error.tsx`, serta Next.js Cache Components (`"use cache"`, `cacheLife("hours")`, `cacheTag("analyses")`, `revalidateTag("analyses", "max")`).
+- **Pengujian API & Keamanan Terisolasi**: Menyusun konfigurasi [`vitest.config.mts`](vitest.config.mts) yang menargetkan basis data uji terpisah `produk_test`, suite uji API (`tests/api/*.test.ts`, `tests/eksternal/cuaca.test.ts`), suite uji keamanan RBAC/IDOR/sesi/CSRF (`tests/security/authz-security.test.ts`), serta laporan [`docs/keamanan.md`](docs/keamanan.md).
+
+### B. Kriptografi (`v0.3`)
+- **Tanda Tangan Digital Kunci Publik Ed25519 (RFC 8032)**: Mengimplementasikan [`lib/crypto/signature.ts`](lib/crypto/signature.ts) dengan kanonisasi JSON deterministik dan verifikasi *fail-closed*, serta mengintegrasikannya ke alur utama melalui `/api/v1/public-key`, `/api/v1/analyses/sign`, dan `/api/v1/analyses/verify`.
+- **Manajemen Siklus Hidup Kunci & Kompromi**: Mengimplementasikan [`lib/crypto/key-lifecycle.ts`](lib/crypto/key-lifecycle.ts) (`KeyLifecycleManager`: `active` → `verify_only` → `revoked` → `destroyed` via `Buffer.fill(0)`, ditambah `handleKeyCompromise`), 10 skenario uji otomatis (`SIG-01` s.d. `SIG-10` di `tests/crypto/signature.test.ts`), skrip demo `scripts/crypto/demo-ed25519.mjs`, dokumen [`docs/kriptografi/rancangan-fitur-bagian-b.md`](docs/kriptografi/rancangan-fitur-bagian-b.md), dan pembaruan [`KEPUTUSAN.md`](KEPUTUSAN.md).
+
+### C. Keamanan Komputasi dan Siber (`sec-0.3`)
+- **Segmentasi Jaringan, Firewall & TLS**: Memperbarui [`docker-compose.yml`](docker-compose.yml) (2 jaringan: `frontend-net` untuk `proxy` Nginx 80/443 dan `internal-net` `internal: true` untuk `app`/`migrator`/`db`), [`deploy/nginx/cybershield.conf`](deploy/nginx/cybershield.conf) (TLS 1.2/1.3 + HSTS), serta bukti uji OpenSSL [`security/tls-check.txt`](security/tls-check.txt) dan [`security/firewall-rules.md`](security/firewall-rules.md).
+- **Data Classification, Secrets Scan & Backup/Restore**: Menyusun [`security/data-classification.md`](security/data-classification.md), [`security/secrets.md`](security/secrets.md), pemindaian nyata `gitleaks` ([`security/gitleaks.json`](security/gitleaks.json)), uji backup/restore PostgreSQL 18 terukur ([`security/backup-restore.md`](security/backup-restore.md)), serta perbandingan risiko sebelum vs sesudah ([`security/risk-comparison.md`](security/risk-comparison.md)).
+- **Logging Terpusat, Deteksi, Tuning & Incident Response**: Mengimplementasikan [`lib/logging/security-logger.ts`](lib/logging/security-logger.ts), [`deploy/logging/fluent-bit.conf`](deploy/logging/fluent-bit.conf), 4 aturan deteksi + engine & skrip simulasi (`security/detection/`), tuning aturan (`Precision 66,7% -> 100%`, `Recall 100%`), 3 playbook insiden (`security/playbooks/`), [`security/bcp.md`](security/bcp.md), dan [`security/tabletop-report.md`](security/tabletop-report.md).
 
 ---
 
-## 5. Ringkasan Peran AI
+## 5. Hasil Verifikasi Akhir (`v0.3` / `sec-0.3`)
 
-AI bertindak sebagai akselerator teknis yang membantu menghasilkan draf kode, kerangka uji coba, dan dokumentasi terstruktur. Kontrol mutu, logika keamanan, dan keputusan akhir tetap berada di bawah kendali pengembang proyek CyberShield.
+Seluruh kode dan dokumentasi yang disusun dengan bantuan AI telah diverifikasi langsung melalui eksekusi lokal:
+
+| Perintah Verifikasi | Status | Keterangan |
+| :--- | :---: | :--- |
+| `npx tsc --noEmit` | **PASS** | 0 error kompilasi TypeScript |
+| `npm run lint` | **PASS** | 0 error, 0 warning ESLint |
+| `npm run test:run` | **PASS** | 6 test files, 43 tests lulus 100% pada DB terisolasi `produk_test` |
+| `npx @redocly/cli lint docs/api/openapi.yaml` | **PASS** | Valid (exit code 0, 1 warning non-blocking `operation-4xx-response`) |
+| `node scripts/crypto/demo-ed25519.mjs` | **PASS** | Demo penandatanganan, verifikasi valid, dan deteksi tampering Ed25519 lulus |
+| `node security/detection/simulate-attacks.mjs` | **PASS** | Baseline 6 alert (4 TP, 2 FP) → Tuned 4 alert (4 TP, 0 FP, Precision 100%, Recall 100%) |
+| `gitleaks git` (commit Tugas 3) | **PASS** | 0 kebocoran secret pada seluruh commit Tugas 3 |
+
+---
+
+## 6. Ringkasan Peran AI
+
+AI bertindak sebagai akselerator teknis untuk draf implementasi, pengujian otomatis, dan dokumentasi terstruktur. Seluruh keputusan keamanan, verifikasi hasil uji nyata, pemisahan basis data uji (`produk_test`), dan pengelolaan rahasia tetap berada sepenuhnya di bawah kendali dan validasi pengembang CyberShield.

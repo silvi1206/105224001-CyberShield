@@ -1,6 +1,6 @@
-# KEPUTUSAN ARSITEKTUR DAN KRIPTOGRAFI CYBERSHIELD (MILESTONE 2)
+# KEPUTUSAN ARSITEKTUR DAN KRIPTOGRAFI CYBERSHIELD (MILESTONE 2 & 3 — `v0.3`)
 
-Dokumen ini mencatat keputusan teknis, arsitektur, dan kriptografi yang diambil dalam pengembangan CyberShield v0.2 untuk memenuhi capaian Milestone 2, termasuk integrasi penuh Authenticated Encryption with Associated Data (AEAD) ke layer persistensi basis data PostgreSQL.
+Dokumen ini mencatat keputusan teknis, arsitektur, dan kriptografi yang diambil dalam pengembangan CyberShield hingga rilis **Milestone 3 (`v0.3`)**, mencakup AEAD AES-256-GCM pada persistensi PostgreSQL, integrasi tanda tangan digital kunci publik **Ed25519 (RFC 8032)**, serta pengelolaan siklus hidup kunci dan penanganan kompromi.
 
 ---
 
@@ -117,7 +117,7 @@ Plaintext (Catatan Analis) + Context UUID (analysisId)
 
 ---
 
-## 5. Tugas 3 Bagian A & B — Tanda Tangan Digital Ed25519 & Pengelolaan Siklus Hidup Kunci (Draf Eksperimen Pekan 11)
+## 5. Tugas 3 Bagian A & B — Tanda Tangan Digital Ed25519 & Pengelolaan Siklus Hidup Kunci (`v0.3`)
 
 Seiring penambahan mekanisme kriptografi kunci publik **Ed25519 (RFC 8032)** untuk penandatanganan laporan analisis URL ([`lib/crypto/signature.ts`](lib/crypto/signature.ts)), CyberShield menetapkan rancangan formal **siklus hidup kunci** (*key lifecycle*) dan mengevaluasi alternatif pengelolaan kunci untuk fitur produk.
 
@@ -149,11 +149,33 @@ Seiring penambahan mekanisme kriptografi kunci publik **Ed25519 (RFC 8032)** unt
 | **5. Auditabilitas & Keterlacakan** | Rendah (tidak jelas versi kunci mana yang menandatangani laporan). | **Tinggi** — setiap tanda tangan membawa `keyId`, `signedAt`, dan status lifecycle tercatat jelas. | Sangat Tinggi (CloudTrail / Vault Audit Log bawaan). |
 | **6. Kesesuaian Skala CyberShield** | Kurang memadai untuk skenario pencabutan & verifikasi publik. | **Optimal** untuk skala aplikasi CyberShield v0.3 pada VM Docker Compose mandiri. | Berlebihan (*over-engineered*) untuk skala prototipe/single-VM saat ini, namun cocok sebagai jalur migrasi produksi skala besar. |
 
-### D. Keputusan Akhir & Bukti Eksperimen
+### D. Keputusan Akhir, Konsekuensi, Pemicu Peninjauan Ulang & Bukti Uji
 
-- **Keputusan**: Memilih **Alternatif 2 — Host Secret Env + Multi-Key `kid` Registry (`KeyLifecycleManager`)** untuk **CyberShield v0.3**.
+- **Keputusan**: Memilih **Alternatif 2 — Host Secret Env + Multi-Key `kid` Registry (`KeyLifecycleManager`)** dengan algoritma tanda tangan digital **Ed25519 (RFC 8032)** untuk **CyberShield `v0.3`** (rancangan fitur lengkap: [`docs/kriptografi/rancangan-fitur-bagian-b.md`](docs/kriptografi/rancangan-fitur-bagian-b.md)).
 - **Alasan Utama**:
   1. Memenuhi seluruh 4 fase siklus hidup kunci (pembangkitan CSPRNG, penyimpanan terisolasi server-only, rotasi *zero-downtime* melalui status `verify_only`, pencabutan instan `revoked`, dan pemusnahan dengan zeroisasi buffer `destroyed`).
-  2. Mengatasi kelemahan fatal Alternatif 1 (putusnya verifikasi saat rotasi) tanpa menimbulkan biaya cloud dan ketergantungan infrastruktur berat seperti Alternatif 3.
-  3. Menyediakan antarmuka `KeyLifecycleManager` yang modular sehingga jika CyberShield kelak bermigrasi ke Cloud KMS/HSM (Alternatif 3), perubahan cukup dilakukan di adapter penyimpanan kunci tanpa mengubah alur aplikasi.
-- **Bukti Eksperimen**: Diimplementasikan pada [`lib/crypto/key-lifecycle.ts`](lib/crypto/key-lifecycle.ts) dan diverifikasi melalui skenario uji otomatis **`SIG-08`** pada [`tests/crypto/signature.test.ts`](tests/crypto/signature.test.ts) (rotasi `v1` → `v2`, verifikasi sukses `v1` saat `verify_only`, penolakan `v1` pasca `revokeKey`, serta zeroisasi `destroyPrivateKey` → `destroyed`).
+  2. Menyediakan prosedur **penanganan kompromi kunci darurat** (`handleKeyCompromise(keyId, reason)`) yang mencabut, memusnahkan material kunci privat lama (`Buffer.fill(0)`), dan langsung menerbitkan kunci aktif pengganti.
+  3. Mengatasi kelemahan fatal Alternatif 1 (putusnya verifikasi saat rotasi) tanpa menimbulkan biaya cloud dan ketergantungan infrastruktur berat seperti Alternatif 3.
+  4. Menggunakan ukuran tanda tangan ringkas (64 byte), verifikasi cepat dan deterministik (tanpa kebutuhan nonce acak per penandatanganan seperti ECDSA yang rentan kebocoran kunci bila nonce lemah), serta native pada `node:crypto`.
+
+- **Konsekuensi Keputusan**:
+  1. **Positif**: Pihak ketiga/auditor dapat memverifikasi keaslian laporan CyberShield secara independen hanya dari `GET /api/v1/public-key` tanpa pernah mengetahui rahasia server; tidak ada vendor lock-in maupun biaya lisensi tambahan.
+  2. **Trade-off / Batasan**: State registri kunci (`verify_only`/`revoked`/`destroyed`) yang diubah saat runtime masih berada di memori proses tunggal (*single-instance*). Apabila server di-restart, status pencabutan/rotasi permanen harus diperbarui pada environment secret host.
+  3. **Kebutuhan Operasional**: Operator tetap wajib menjaga izin berkas secret host (`chmod 600`), menjalankan rotasi terjadwal 90 hari, dan menyajikan `/api/v1/public-key` di balik HTTPS TLS 1.2/1.3.
+
+- **Pemicu Peninjauan Ulang (*Review Triggers*)**:
+  Keputusan ini **wajib ditinjau ulang dan dimigrasikan ke Alternatif 3 (Cloud KMS / HashiCorp Vault / HSM)** apabila salah satu kondisi berikut terpenuhi:
+  1. CyberShield diskalakan ke arsitektur **multi-replica / multi-node** sehingga state `KeyLifecycleManager` tidak lagi cukup disimpan dalam memori satu container.
+  2. Persyaratan kepatuhan (*compliance*) atau audit eksternal mewajibkan batas isolasi perangkat keras (FIPS 140-3 / HSM) agar kunci privat tidak pernah berada di RAM proses aplikasi.
+  3. Terjadi insiden kebocoran kunci host berulang yang menunjukkan penyimpanan secret berbasis file environment tidak lagi memadai.
+  4. Standar industri mewajibkan migrasi ke tanda tangan pasca-kuantum (*Post-Quantum Cryptography* seperti ML-DSA / FIPS 204).
+
+- **Bukti Uji & Ukuran Terukur**:
+  - Implementasi: [`lib/crypto/key-lifecycle.ts`](lib/crypto/key-lifecycle.ts), [`lib/crypto/signature.ts`](lib/crypto/signature.ts), dan endpoint `/api/v1/public-key`, `/api/v1/analyses/sign`, `/api/v1/analyses/verify`.
+  - Pengujian otomatis: **10 dari 10 skenario lulus (`SIG-01` s.d. `SIG-10`)** pada [`tests/crypto/signature.test.ts`](tests/crypto/signature.test.ts), mencakup:
+    - Penandatanganan & verifikasi valid (`64`-byte Ed25519 signature, `SIG-01`, `SIG-06`, `SIG-07`).
+    - Uji negatif *tampering* `riskScore`/`recommendation`, *impersonation* kunci asing, dan panjang tanda tangan korup (`SIG-02`, `SIG-03`, `SIG-04`, `SIG-05`).
+    - Siklus hidup 4 fase (`SIG-08`: rotasi *zero-downtime*, `revokeKey`, `destroyPrivateKey`).
+    - Penanganan kompromi darurat (`SIG-09`: `handleKeyCompromise` → kunci lama `destroyed` & ditolak *fail-closed*, kunci pengganti langsung `active`).
+    - Bukti manfaat sebelum vs sesudah (`SIG-10`: auditor eksternal memverifikasi dengan `publicKeyPem`, menolak laporan palsu, dan tidak dapat memalsukan tanda tangan).
+  - Skrip demo end-to-end: `node scripts/crypto/demo-ed25519.mjs`.

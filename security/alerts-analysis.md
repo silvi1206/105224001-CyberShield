@@ -52,11 +52,20 @@ node security/detection/simulate-attacks.mjs
 
 ---
 
-## 4. Ringkasan Metrik Evaluasi Deteksi
+## 4. Hasil Tuning Aturan Deteksi & Perbandingan Metrik (Sebelum vs Sesudah)
 
-- **Total Alert**: `6`
-- **True Positive (TP)**: `4` (`ALR-001`, `ALR-003`, `ALR-005`, `ALR-006`)
-- **False Positive (FP)**: `2` (`ALR-002`, `ALR-004`)
-- **Precision Awal (Sebelum Tuning)**: `4 / 6 = 66,7%`
-- **Recall Skenario Serangan**: `4 / 4 = 100%` (seluruh 4 serangan simulasi terdeteksi)
-- **Target Pasca-Tuning**: Dengan memisahkan `(source_ip, targetEmail)` pada `RULE-01` dan mengisolasi QA bot dari produksi pada `RULE-02`, kedua FP tereliminasi sehingga *precision* meningkat menuju **`100%`** tanpa menurunkan *recall*.
+Berdasarkan hasil triage di atas, dua penyesuaian diterapkan langsung pada [`engine.mjs`](detection/engine.mjs), [`rule-01-auth-bruteforce.yml`](detection/rule-01-auth-bruteforce.yml), dan [`rule-02-idor-access-denied.yml`](detection/rule-02-idor-access-denied.yml):
+1. **`RULE-01`**: Kunci pengelompokan diubah dari `source_ip` tunggal menjadi pasangan `(source_ip, details.targetEmail)` sehingga pengguna berbeda di balik NAT bersama (`192.0.2.10`) tidak lagi digabung menjadi satu bucket brute-force.
+2. **`RULE-02`**: Pengecualian sempit ditambahkan hanya untuk kombinasi terverifikasi (`actor_id: "usr-qa-bot"`, `source_ip: "192.0.2.50"`, `reason: "scheduled_qa_negative_test"`).
+
+Hasil verifikasi ulang `node security/detection/simulate-attacks.mjs` (tersimpan pada [`alerts-output.json`](detection/alerts-output.json)):
+
+| Metrik Evaluasi | Sebelum Tuning (*Baseline*) | Sesudah Tuning (*Active*) |
+| :--- | :---: | :---: |
+| **Total Event Simulasi** | `26` | `26` |
+| **Total Alert Muncul** | `6` | `4` |
+| **True Positive (TP)** | `4` (`ALR-001`, `ALR-003`, `ALR-005`, `ALR-006`) | `4` (`ALR-001` s.d. `ALR-004`) |
+| **False Positive (FP)** | `2` (`ALR-002` NAT typos, `ALR-004` QA bot) | **`0`** |
+| **True Negative (TN)** | `1` (`192.0.2.88`, 2x salah ketik) | `1` (`192.0.2.88`, 2x salah ketik) |
+| **Precision (`TP / (TP + FP)`)** | `66,7%` | **`100,0%`** |
+| **Recall Skenario Serangan** | `100,0%` (`4/4`) | **`100,0%` (`4/4`)** |

@@ -39,16 +39,21 @@
 
 ---
 
-## 2. Tabel Peran Kunci pada Alur Utama
+## 2. Tabel Peran Kunci & Verifikasi Keaslian Kunci Publik
 
 | Komponen Kunci | Format | Pemilik | Tempat Simpan | Digunakan di Endpoint |
 | :--- | :--- | :--- | :--- | :--- |
 | **Kunci Privat Ed25519** (`SIGNING_PRIVATE_KEY_PEM`) | PKCS#8 PEM | Server CyberShield | Env server-only / secret manager (fail-closed di production jika kosong; ephemeral CSPRNG di dev/test) | `POST /api/v1/analyses/sign` (hanya untuk `crypto.sign`) |
 | **Kunci Publik Ed25519** (`SIGNING_PUBLIC_KEY_PEM`) | SPKI PEM + `keyId` | Publik / Auditor / Klien | Dipublikasikan dinamis via `GET /api/v1/public-key` | `GET /api/v1/public-key` & `POST /api/v1/analyses/verify` (`crypto.verify`) |
 
+### Cara Memverifikasi Keaslian Kunci Publik
+1. **Fingerprint Deterministik (`keyId`)**: Setiap kunci publik memiliki pengenal unik `ed25519-<16-hex SHA-256(SPKI DER)>` (`derivePublicKeyId`). Auditor dapat menghitung ulang SHA-256 dari SPKI DER `publicKeyPem` untuk memastikan kunci tidak ditukar.
+2. **Registri Resmi & Status Siklus Hidup**: Kunci diambil dari `GET /api/v1/public-key` yang menyertakan status kunci (`active`, `verify_only`, `revoked`, `destroyed`), sehingga kunci yang dicabut langsung ditolak secara *fail-closed*.
+3. **Pengikatan Kanal TLS 1.2/1.3**: Pada deployment reverse proxy ([`deploy/nginx/cybershield.conf`](../../deploy/nginx/cybershield.conf)), publikasi kunci dilindungi HTTPS TLS 1.2/1.3 + HSTS guna mencegah substitusi kunci *in-transit* (MitM).
+
 ---
 
-## 3. Hasil Skenario Uji (8 dari 8 Skenario Lulus — Target Minimal 5 Skenario / 4 Lulus)
+## 3. Hasil Skenario Uji (10 dari 10 Skenario Lulus — Target Minimal 5 Skenario / 4 Lulus)
 
 Berkas uji otomatis: [`tests/crypto/signature.test.ts`](../../tests/crypto/signature.test.ts)  
 Perintah eksekusi: `npx vitest run tests/crypto/signature.test.ts`
@@ -63,14 +68,16 @@ Perintah eksekusi: `npx vitest run tests/crypto/signature.test.ts`
 | **`SIG-06`** | Determinisme kanonisasi JSON (urutan properti objek diacak) | Tetap terverifikasi sah (`valid: true`) | Lulus (`valid: true`) | **LULUS** |
 | **`SIG-07`** | Alur utama end-to-end Route Handlers: `GET /api/v1/public-key` → `POST /api/v1/analyses/sign` → `POST /api/v1/analyses/verify` (valid & tampered) + cek tanpa bocoran `PRIVATE KEY` | Valid `true`, tampered `false`, respons bebas `PRIVATE KEY` | Lulus seluruh asersi HTTP `200` | **LULUS** |
 | **`SIG-08`** | Eksperimen siklus hidup kunci (`KeyLifecycleManager`: rotasi `active` → `verify_only`, pencabutan `revoked`, dan pemusnahan `destroyed`) | Selama grace period v1 tetap valid; setelah `revoked` ditolak; material privat dimusnahkan | Lulus seluruh transisi siklus hidup | **LULUS** |
+| **`SIG-09`** | Penanganan kompromi kunci darurat (`handleKeyCompromise`): pencabutan instan + zeroisasi kunci terkompromi + aktivasi kunci pengganti | Kunci lama langsung `destroyed` & ditolak; kunci pengganti `active` & terverifikasi | Lulus seluruh asersi kompromi & pemulihan | **LULUS** |
+| **`SIG-10`** | Bukti manfaat pengguna sebelum vs sesudah: auditor eksternal dengan `publicKeyPem` memverifikasi laporan asli, menolak laporan palsu, dan tidak dapat memalsukan tanda tangan | Asli `true`, palsu `false`, percobaan sign dengan `publicKeyPem` melempar galat | Lulus seluruh asersi verifikasi publik | **LULUS** |
 
 ### Ringkasan Keluaran Vitest
 
 ```text
  RUN  v3.2.7 D:/Project CyberShield/cybershield
 
- ✓ tests/crypto/signature.test.ts (8 tests) 78ms
+ ✓ tests/crypto/signature.test.ts (10 tests)
 
  Test Files  1 passed (1)
-      Tests  8 passed (8)
+      Tests  10 passed (10)
 ```

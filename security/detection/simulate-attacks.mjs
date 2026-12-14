@@ -170,13 +170,44 @@ fs.writeFileSync(
   "utf8"
 );
 
-const alerts = evaluateJsonlFile(logFile);
-fs.writeFileSync(alertsFile, JSON.stringify(alerts, null, 2) + "\n", "utf8");
+const baselineAlerts = evaluateJsonlFile(logFile, { mode: "baseline" });
+const tunedAlerts = evaluateJsonlFile(logFile, { mode: "tuned" });
+
+const summarize = (list) => {
+  const tp = list.filter((a) => String(a.sample_scenario_tag).startsWith("TP-")).length;
+  const fp = list.filter((a) => String(a.sample_scenario_tag).startsWith("FP-")).length;
+  const precision = list.length > 0 ? Number(((tp / list.length) * 100).toFixed(1)) : 0;
+  return { total: list.length, true_positives: tp, false_positives: fp, precision_percent: precision };
+};
+
+const outputPayload = {
+  total_events_simulated: simulatedEvents.length,
+  before_tuning_baseline: {
+    summary: summarize(baselineAlerts),
+    alerts: baselineAlerts,
+  },
+  after_tuning_active: {
+    summary: summarize(tunedAlerts),
+    alerts: tunedAlerts,
+  },
+};
+
+fs.writeFileSync(alertsFile, JSON.stringify(outputPayload, null, 2) + "\n", "utf8");
 
 console.log(`Total events simulated : ${simulatedEvents.length}`);
-console.log(`Total alerts triggered : ${alerts.length}`);
-for (const a of alerts) {
+console.log(
+  `Baseline (before tune) : ${outputPayload.before_tuning_baseline.summary.total} alerts (${outputPayload.before_tuning_baseline.summary.true_positives} TP, ${outputPayload.before_tuning_baseline.summary.false_positives} FP, precision ${outputPayload.before_tuning_baseline.summary.precision_percent}%)`
+);
+for (const a of baselineAlerts) {
   console.log(
-    `- [${a.alert_id}] ${a.rule_id} (${a.severity}) key=${a.group_key} count=${a.window_count} scenario=${a.sample_scenario_tag}`
+    `  [BASE ${a.alert_id}] ${a.rule_id} (${a.severity}) key=${a.group_key} count=${a.window_count} scenario=${a.sample_scenario_tag}`
+  );
+}
+console.log(
+  `Tuned (after tune)     : ${outputPayload.after_tuning_active.summary.total} alerts (${outputPayload.after_tuning_active.summary.true_positives} TP, ${outputPayload.after_tuning_active.summary.false_positives} FP, precision ${outputPayload.after_tuning_active.summary.precision_percent}%)`
+);
+for (const a of tunedAlerts) {
+  console.log(
+    `  [TUNE ${a.alert_id}] ${a.rule_id} (${a.severity}) key=${a.group_key} count=${a.window_count} scenario=${a.sample_scenario_tag}`
   );
 }

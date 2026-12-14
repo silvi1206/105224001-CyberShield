@@ -10,9 +10,15 @@ logsource:
   service: cybershield-app
 detection:
   event_type: auth.login.failed
-  group_by: source_ip
+  group_by:
+    - source_ip
+    - details.targetEmail
   threshold: 5
   window_seconds: 60
+  tuning_notes: >-
+    Disetel dari group_by tunggal source_ip menjadi (source_ip, details.targetEmail)
+    untuk menghilangkan False Positive akibat NAT kantor/kampus bersama, sambil tetap
+    menangkap serangan brute-force terfokus pada satu akun.
 false_positives:
   - Pengguna dari belakang NAT kantor/kampus bersama yang salah ketik sandi berdekatan.
   - Uji beban / skrip QA yang tidak masuk daftar pengecualian.
